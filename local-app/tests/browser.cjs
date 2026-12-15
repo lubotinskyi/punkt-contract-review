@@ -56,7 +56,7 @@ const path=require('path');
  page.once('dialog',d=>d.accept());await page.click('#approve');await page.waitForFunction(()=>!document.querySelector('#docx').classList.contains('disabled'));
  const downloadResponse=await page.request.get(base+await page.locator('#docx').getAttribute('href'));if(downloadResponse.status()!==200)throw new Error('DOCX export failed');
  await page.click('#send');await page.waitForFunction(()=>document.querySelector('#notice').textContent.includes('тестовый ящик'));
- // Demo API returns an empty matrix. Exercise populated rendering using real document citations.
+ // Exercise a saved task with another matrix size, then restore the actual response.
  const taskUrl=base+(await page.locator('#docx').getAttribute('href')).replace('/export/docx','');
  await page.route(taskUrl,async route=>{
   const response=await route.fetch();
@@ -74,7 +74,7 @@ const path=require('path');
  assert.match(await page.locator('#review-kpis').innerText(),/1\/1/);
  await page.unroute(taskUrl);
  await page.locator('#tasklist').getByRole('button',{name:'Открыть'}).first().click();
- await page.waitForFunction(()=>document.querySelector('#count-rules').textContent==='0');
+ await page.waitForFunction(()=>document.querySelector('#count-rules').textContent==='9');
  await page.click('#tab-findings');
  for(const [name,width,height] of [['desktop',1440,1000],['mobile',390,844]]){
   await page.setViewportSize({width,height});

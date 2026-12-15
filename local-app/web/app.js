@@ -181,7 +181,8 @@ function showSource(documentInfo,ref,trigger){
 // Legacy reports can hold rule discrepancies without corresponding protocol findings.
 function addMatrixDrafts(){
  const result=current.result;
- if(current.status!=='completed'||current.approved||!result)return false;
+ // Legacy tasks lack the server-side matrix reconciliation.
+ if(current.coverage||current.status!=='completed'||current.approved||!result)return false;
  const contract=taskDocs[current.request.contract_id];
  const subject=text=>(text||'').replace(/^\s*\d+(?:\.\d+)*[.)]\s*/, '').match(
   /^(срок поставки|срок оплаты|предоплата|гарантия|общая стоимость|(?:порядок )?при[её]мк[аи])(?=[:.\s]|$)/i

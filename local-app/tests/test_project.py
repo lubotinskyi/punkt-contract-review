@@ -349,7 +349,11 @@ def test_pdf_prefixed_clauses(monkeypatch):
 @pytest.mark.parametrize('reason', ['steps', 'budget', 'missing'])
 def test_gigachat_escalation_preserves_verifiable_findings(setup, reason):
     store, request, kit = setup
-    request.update(mode='gigachat', model='test-model', max_steps=3)
+    # The standard nine rules now have local checks. Leave a real semantic gap in this fixture.
+    policy=store.put_document(parse_document('extra.txt',
+        (kit.policy['text']+'\n9. Требуется указать порядок возврата товарной упаковки.').encode(),'policy'))
+    request.update(mode='gigachat', model='test-model', max_steps=3, policy_id=policy['id'])
+    kit=Toolkit(store,request)
     names = iter(['check_numbers', 'lookup_supplier', 'finish_review'])
     class Client:
         def response(self, *args):

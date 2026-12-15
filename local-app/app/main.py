@@ -82,7 +82,11 @@ def create_app(data_dir=None,oauth_client=None):
 
     @app.get('/api/tasks/{id}')
     def task(id:str):
-        t=store.task(id);t.pop('history',None);t.pop('validated_draft',None);t['approved']=store.approved(t);return t
+        t=store.task(id)
+        for key in ('history','validated_draft','repair','read_requests','finish_only'):
+            t.pop(key,None)
+        t['approved']=store.approved(t)
+        return t
 
     @app.post('/api/tasks')
     def start(body:StartReview):

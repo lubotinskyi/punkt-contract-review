@@ -87,11 +87,13 @@ def numeric_checks(contract,policy,spec=None):
         if not table[key] or not observed[key]:
             continue
         item=compare(key,observed[key],table[key],exact=True)
-        same=next((c for c in checks if c['field']==key and c['status']=='mismatch'),None)
-        if same and item['status']=='mismatch' and same['limits'][0]['value']==table[key][0]['value']:
+        same=next((c for c in checks if c['field']==key and c['status']==item['status']
+                   and len(c['limits'])==len(c['observed'])==1 and
+                   c.get('reason')==item.get('reason') and
+                   all(c['limits'][0][k]==table[key][0][k] for k in ('value','unit'))),None)
+        if same and item['status']!='ok':
             same['spec_source']=table[key][0]['source']
-        elif item['status']!='ok' and not (key=='delivery' and item['status']=='unresolved' and
-                                          len(observed[key])==1 and 'допускается на' in observed[key][0]['source']['quote'].lower()):
+        elif item['status']!='ok':
             item['field']='spec-'+key
             checks.append(item)
     return checks
