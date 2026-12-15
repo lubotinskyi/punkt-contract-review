@@ -125,9 +125,11 @@ function renderReviewOverview(findings){
  const priority=['нарушение','на согласование','нужны данные','допустимо'];
  const annotated=new Map();
  for(const finding of findings){
-  const id=finding.contract.clause_id;
-  const previous=annotated.get(id);
-  if(!previous||priority.indexOf(finding.category)<priority.indexOf(previous.category))annotated.set(id,finding);
+  for(const ref of [finding.contract,...finding.evidence]){
+   if(ref.document_id!==current.request.contract_id)continue;
+   const previous=annotated.get(ref.clause_id);
+   if(!previous||priority.indexOf(finding.category)<priority.indexOf(previous.category))annotated.set(ref.clause_id,finding);
+  }
  }
  const byEvidence=new Set(compliant.map(r=>r.evidence?.clause_id));
  $('contracttext').replaceChildren(...taskDocs[current.request.contract_id].clauses.map(clause=>{
@@ -258,12 +260,17 @@ function renderFinding(f){
  const contractQuote=el('div');
  contractQuote.append(el('small','В проекте договора'),el('blockquote',f.contract.quote));
  const norms=el('div');
- norms.append(el('small','Норма Положения / Шаблона'));
+ const internal=f.evidence.some(ref=>ref.document_id===current.request.contract_id);
+ norms.append(el('small',internal?'Другой пункт договора':'Основание для сверки'));
  for(const ref of f.evidence){
   const d=taskDocs[ref.document_id];
   norms.append(el('blockquote',ref.quote));
   const source=el('button',(d?.name||'Основание')+' · '+refName(ref),'source-link');
-  if(d){source.onclick=()=>showSource(d,ref,source);norms.append(source);}
+  if(d?.role==='contract'){
+   source.textContent='Перейти к '+refName(ref)+' ↗';
+   source.onclick=()=>highlight(ref.clause_id);
+   norms.append(source);
+  }else if(d){source.onclick=()=>showSource(d,ref,source);norms.append(source);}
  }
  if(!f.evidence.length)norms.append(el('p','Пункт основания не указан'));
  compare.append(contractQuote,norms);
@@ -284,10 +291,10 @@ function renderFinding(f){
  box.append(decisions);
  const edit=el('details');edit.className='editing';edit.append(el('summary','Редактировать замечание'));box.append(edit);
  editField(edit,'Замечание',f.title,v=>{f.title=v;heading.textContent=v;});
- const cs=el('select');cs.setAttribute('aria-label','Пункт договора');const contract=taskDocs[current.request.contract_id];setOptions(cs,contract.clauses.map(p=>({id:p.id,name:paragraphName(p.text)+' — '+p.text.slice(0,85)})));cs.value=f.contract.clause_id;cs.onchange=()=>{const p=contract.clauses.find(c=>c.id===cs.value);f.contract={document_id:contract.id,clause_id:p.id,quote:p.text};markDirty();renderFindings();};edit.append(cs);
- const cat=el('select');cat.setAttribute('aria-label','Категория замечания');for(const c of ['нарушение','на согласование','допустимо','нужны данные'])cat.append(el('option',c));cat.value=f.category;cat.onchange=()=>{f.category=cat.value;tag.textContent=f.category;tag.dataset.tone=tones[f.category];markDirty();};edit.append(cat);
+ const cs=el('select');cs.setAttribute('aria-label','Пункт договора');const contract=taskDocs[current.request.contract_id];setOptions(cs,contract.clauses.map(p=>({id:p.id,name:paragraphName(p.text)+' — '+p.text.slice(0,85)})));cs.value=f.contract.clause_id;cs.onchange=()=>{const p=contract.clauses.find(c=>c.id===cs.value);f.contract={document_id:contract.id,clause_id:p.id,quote:p.text};markDirty();renderFindings();};cs.disabled=internal;edit.append(cs);
+ const cat=el('select');cat.setAttribute('aria-label','Категория замечания');for(const c of ['нарушение','на согласование','допустимо','нужны данные'])cat.append(el('option',c));cat.value=f.category;cat.onchange=()=>{f.category=cat.value;tag.textContent=f.category;tag.dataset.tone=tones[f.category];markDirty();};cat.disabled=internal;edit.append(cat);
  editField(edit,'Объяснение',f.explanation,v=>{f.explanation=v;explain.textContent=v;},true);editField(edit,'Предложение для протокола',f.suggestion,v=>{f.suggestion=v;wording.textContent=v;suggestion.hidden=!v;},true);
- const ds=el('select'),ps=el('select');ds.setAttribute('aria-label','Документ-основание');ps.setAttribute('aria-label','Пункт основания');setOptions(ds,Object.values(taskDocs).filter(d=>d.role!=='contract'));function clauses(){setOptions(ps,(taskDocs[ds.value]?.clauses||[]).map(p=>({id:p.id,name:paragraphName(p.text)+' — '+p.text.slice(0,100)})));}ds.onchange=clauses;clauses();const add=el('button','Заменить основания','quiet');add.onclick=()=>{const d=taskDocs[ds.value],p=d?.clauses.find(p=>p.id===ps.value);if(!p)return;f.evidence=[{document_id:d.id,clause_id:p.id,quote:p.text}];markDirty();renderFindings();};edit.append(ds,ps,add);$('findings').append(box);
+ const ds=el('select'),ps=el('select');ds.setAttribute('aria-label','Документ-основание');ps.setAttribute('aria-label','Пункт основания');setOptions(ds,Object.values(taskDocs).filter(d=>d.role!=='contract'));function clauses(){setOptions(ps,(taskDocs[ds.value]?.clauses||[]).map(p=>({id:p.id,name:paragraphName(p.text)+' — '+p.text.slice(0,100)})));}ds.onchange=clauses;clauses();const add=el('button','Заменить основания','quiet');add.onclick=()=>{const d=taskDocs[ds.value],p=d?.clauses.find(p=>p.id===ps.value);if(!p)return;f.evidence=[{document_id:d.id,clause_id:p.id,quote:p.text}];markDirty();renderFindings();};if(!internal)edit.append(ds,ps,add);$('findings').append(box);
 }
 function renderFindings(){$('findings').replaceChildren();current.result.findings.forEach(renderFinding);updateDecisionBar();}
 $('lawyer_note').oninput=()=>{if(current)markDirty();};

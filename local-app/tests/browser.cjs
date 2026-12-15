@@ -82,6 +82,25 @@ const path=require('path');
   if(process.env.PUNKT_SCREENSHOTS)await page.screenshot({path:path.join(process.env.PUNKT_SCREENSHOTS,'review-'+name+'.png')});
   if(await page.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth+2))throw new Error(name+' overflow');
  }
+ await page.reload();
+ await page.waitForFunction(()=>Boolean(document.querySelector('#contract_id').value));
+ const picker=page.waitForEvent('filechooser');
+ await page.locator('.pick[data-role="contract"]').click();
+ const filename='Сроки поставки с приложениями и разными датами подписания '.repeat(2)+'.txt';
+ await (await picker).setFiles({name:filename,mimeType:'text/plain',buffer:Buffer.from(
+  '1. Поставка до 15 декабря 2026 года.\n2. Срок поставки до 21.12.2026.')});
+ await page.locator('.file-name').filter({hasText:filename}).first().waitFor();
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+2),false);
+ await page.selectOption('#mode','demo');
+ await page.click('#reviewform button[type=submit]');
+ const dateCard=page.locator('[data-finding="delivery-conflict-p1-p2"]');
+ await dateCard.waitFor({timeout:20000});
+ assert.equal(await dateCard.locator('blockquote').count(),2);
+ for(const id of ['p1','p2']){
+  await page.locator('#clause-'+id+' .clause-jump').click();
+  await dateCard.locator('.source-link').nth(id==='p1'?0:1).click();
+  await page.locator('#clause-'+id+'.selected').waitFor();
+ }
  if(errors.length)throw new Error(errors.join('\n'));
  console.log(JSON.stringify({passed:true,findings:5,exportStatus:downloadResponse.status(),browserErrors:errors}));
  await browser.close();

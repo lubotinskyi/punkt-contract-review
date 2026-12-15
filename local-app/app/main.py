@@ -168,7 +168,8 @@ def create_app(data_dir=None,oauth_client=None):
             d.add_paragraph(source_label(f['contract'])+': '+f['contract']['quote'])
             d.add_paragraph(f['explanation'])
             for ref in f['evidence']:
-                d.add_paragraph('Основание: '+source_label(ref)+' — '+ref['quote'])
+                prefix = 'Другой пункт договора' if ref['document_id']==t['request']['contract_id'] else 'Основание'
+                d.add_paragraph(prefix+': '+source_label(ref)+' — '+ref['quote'])
             if f['suggestion']:d.add_paragraph('Предложение: '+f['suggestion'])
         if t['result'].get('rule_checks'):
             d.add_heading('Проверка по правилам',2)

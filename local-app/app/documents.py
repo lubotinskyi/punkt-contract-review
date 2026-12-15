@@ -2,7 +2,7 @@ import hashlib
 import json
 import re
 import uuid
-from datetime import datetime
+from .terms import conflicts, reference
 from pathlib import Path
 from decimal import Decimal, InvalidOperation
 from .pdf_reader import read_pdf, SECTION
@@ -49,10 +49,10 @@ def verify_citation(c,docs,allowed_roles=None):
     d=docs.get(c.document_id)
     if not d or (allowed_roles and d['role'] not in allowed_roles): return False
     p=next((p for p in d['clauses'] if p['id']==c.clause_id),None)
-    return bool(p and normalized(c.quote) in normalized(p['text']))
+    return bool(p and normalized(c.quote) and normalized(c.quote) in normalized(p['text']))
 
 def citation(d,p):
-    return {'document_id':d['id'],'clause_id':p['id'],'quote':p['text']}
+    return reference(d,p)
 
 FIELDS={
  'delivery':('Срок поставки',r'срок\s+поставки[^\d\n]{0,45}(\d+)'),
@@ -112,53 +112,10 @@ def delivery_exceptions(contract, policy):
     return deviations
 
 
-DELIVERY_SUBJECT = re.compile(r'\b(?:срок(?:и)?\s+поставки|поставк\w*|передач\w*|отгрузк\w*)\b', re.I)
-OTHER_TERM_SUBJECT = re.compile(r'\b(?:срок(?:и)?\s+оплат\w*|предоплат\w*|аванс\w*|гаранти\w*|при[её]мк\w*)\b', re.I)
-DELIVERY_DURATION = re.compile(r'(?P<value>\d{1,3})\s*(?P<unit>календарн\w*|рабоч\w*)\s+дн(?:я|ей|и)?', re.I)
-DELIVERY_DATE = re.compile(r'(?P<marker>не\s+позднее(?:\s+чем)?|до)\s+(?P<value>\d{1,2}[./-]\d{1,2}[./-]\d{4}|\d{4}-\d{2}-\d{2})', re.I)
-
-
 def delivery_deadline_conflicts(contract):
-    """Find differing delivery deadlines in separate clauses for lawyer review."""
-    mentions = []
-    for clause in contract['clauses']:
-        text = clause['text']
-        for match in DELIVERY_DURATION.finditer(text):
-            preceding = text[:match.start()]
-            delivery = list(DELIVERY_SUBJECT.finditer(preceding))
-            other = list(OTHER_TERM_SUBJECT.finditer(preceding))
-            if not delivery or (other and other[-1].start() > delivery[-1].start()):
-                continue
-            unit = 'рабочих' if match['unit'].lower().startswith('рабоч') else 'календарных'
-            mentions.append((("duration", match['value'], unit), citation(contract, clause)))
-        for match in DELIVERY_DATE.finditer(text):
-            preceding = text[:match.start()]
-            delivery = list(DELIVERY_SUBJECT.finditer(preceding))
-            other = list(OTHER_TERM_SUBJECT.finditer(preceding))
-            if not delivery or (other and other[-1].start() > delivery[-1].start()):
-                continue
-            value = match['value'].replace('/', '.').replace('-', '.')
-            parsed = False
-            for fmt in ('%d.%m.%Y', '%Y.%m.%d'):
-                try:
-                    value = datetime.strptime(value, fmt).date().isoformat()
-                    parsed = True
-                    break
-                except ValueError:
-                    continue
-            if parsed:
-                mentions.append((("date", value), citation(contract, clause)))
-    conflicts = []
-    seen_pairs = set()
-    for i, (first_term, first) in enumerate(mentions):
-        for second_term, second in mentions[i + 1:]:
-            if first_term[0] != second_term[0] or first['clause_id'] == second['clause_id'] or first_term == second_term:
-                continue
-            pair = tuple(sorted((first['clause_id'], second['clause_id'])))
-            if pair not in seen_pairs:
-                seen_pairs.add(pair)
-                conflicts.append((first, second))
-    return conflicts
+    return [(f['contract'], f['evidence'][0]) for f in conflicts(contract)
+            if f['id'].startswith('delivery-conflict-')]
+
 
 def numeric_checks(contract,policy,spec=None):
     checks=[]
@@ -214,10 +171,10 @@ def validate_result(result,docs,contract):
         for e in f.evidence:
             if e.document_id == contract['id']:
                 if conflict_pairs is None:
-                    conflict_pairs = {(a['clause_id'], b['clause_id']) for a,b in delivery_deadline_conflicts(contract)}
-                pair = (f.contract.clause_id, e.clause_id)
+                    conflict_pairs = {item['id']:(item['contract'],item['evidence'][0]) for item in conflicts(contract)}
+                pair = (f.contract.model_dump(), e.model_dump())
                 if (f.category == 'на согласование' and len(f.evidence) == 1
-                        and f.id == 'delivery-conflict-' + '-'.join(pair) and pair in conflict_pairs
+                        and conflict_pairs.get(f.id) == pair
                         and verify_citation(e, docs, {'contract'})):
                     continue
                 errors.append(f'{f.id}: пункт договора не подтверждает внешнюю норму. Укажите пункт положения или другого документа основания.')
