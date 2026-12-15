@@ -168,3 +168,41 @@ def test_reversed_internal_pair_keeps_verified_id(tmp_path):
     saved=store.task(t['id'])
     assert saved['status']=='completed'
     assert [f['id'] for f in saved['result']['findings']]==['schedule']
+
+
+@pytest.mark.parametrize('which',['written','row','renamed','distinct'])
+def test_local_financial_issue_is_not_its_own_external_basis(tmp_path,which):
+    text=BASE.replace('400000 руб.', '400000 (пятьсот тысяч) рублей.') if which in ('written','distinct') else BASE
+    store,t,kit=create(tmp_path,text,'gigachat')
+    if which in ('row','renamed'):
+        content='Товар | Количество | Цена, руб. | Сумма, руб.\nМонитор | 10 | 40000 | 390000\nИтого: 400000 руб.'
+        spec=store.put_document(parse_document('Условия.txt',content.encode(),'specification'))
+        request=dict(t['request'],specification_id=spec['id'])
+        t=store.create(request)
+        kit=Toolkit(store,request)
+    class Model:
+        def response(self,*args):
+            payload=demo_result(kit).model_dump()
+            issue=payload['findings'][0]
+            if which=='renamed':
+                issue.update(id='total',title='Не сходится итог по строке')
+                return reply('finish_review',{'result':payload})
+            issue['evidence']=[issue['contract'].copy()]
+            if which=='row':
+                issue['contract']['clause_id']='p2'
+            elif which=='distinct':
+                issue.update(id='fee',title='Дополнительная комиссия')
+                issue['evidence']=[{'document_id':kit.template['id'],'clause_id':'p8'}]
+            else:
+                issue.update(id='total',title='Расхождение суммы цифрами и прописью')
+            return reply('finish_review',{'result':payload})
+    run_review(store,Model(),t['id'])
+    saved=store.task(t['id'])
+    assert saved['status']=='completed' and saved['steps']==1
+    items={f['id']:f for f in saved['result']['findings']}
+    if which in ('row','renamed'):
+        assert set(items)=={'spec-row-p2'}
+        assert items['spec-row-p2']['evidence'][0]['document_id']==spec['id']
+    else:
+        assert set(items)==({'written-p7','fee'} if which=='distinct' else {'written-p7'})
+        assert not items['written-p7']['evidence']

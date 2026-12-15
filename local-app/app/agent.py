@@ -267,8 +267,17 @@ def reconcile_rules(result, kit, rules, draft):
     result.findings = [f for f in result.findings if f.id not in generated_ids]
     covered_clauses = {f.contract.clause_id for f in result.findings if f.category != 'допустимо'}
     for finding in draft.findings:
-        if not any(f.contract == finding.contract and f.evidence == finding.evidence and f.category == finding.category
-                   for f in result.findings):
+        # Exact duplicates previously kept the model's generic ID and discarded the calculation.
+        # Keep server arithmetic and its specific line reference even when the model renamed it.
+        equal = [f for f in result.findings if f.contract == finding.contract
+                 and f.evidence == finding.evidence and f.category == finding.category]
+        if finding.id.startswith(('spec-row-', 'spec-sum', 'written-', 'vat-')):
+            generic = 'vat' if finding.id.startswith('vat-') else 'total'
+            for item in equal:
+                if item.id in (generic, finding.id):
+                    result.findings.remove(item)
+            result.findings.append(finding.model_copy(deep=True))
+        elif not equal:
             result.findings.append(finding.model_copy(deep=True))
         for row in result.rule_checks:
             if topic(row)=='acceptance':
@@ -300,6 +309,31 @@ def reconcile_rules(result, kit, rules, draft):
     return ReviewResult.model_validate(result.model_dump())
 
 
+def repeated_calculation(item, known, kit):
+    """Only keep the server's copy of the exact calculation. Never repair arbitrary evidence."""
+    if item.get('category') != 'нужны данные':
+        return None
+    ref = item.get('contract')
+    if not isinstance(ref, dict) or ref.get('document_id') != kit.contract['id']:
+        return None
+    source = ref.get('clause_id')
+    evidence = item.get('evidence')
+    if not isinstance(evidence, list) or not all(isinstance(r, dict) for r in evidence):
+        return None
+    local = known.get(item.get('id'))
+    if local and local.id.startswith('spec-row-') and local.evidence:
+        # The key includes the specific line number. The model sometimes swaps the two columns.
+        line = local.evidence[0].clause_id
+        if source == line and len(evidence) == 1 and evidence[0].get('document_id') == kit.contract['id'] and evidence[0].get('clause_id') == local.contract.clause_id:
+            return local.id
+    written = known.get('written-'+str(source))
+    if not written or not re.search('пропись|словами', str(item.get('title'))+' '+str(item.get('explanation')), re.I):
+        return None
+    if all(r.get('document_id') == kit.contract['id'] and r.get('clause_id') == source for r in evidence):
+        return written.id
+    return None
+
+
 def prepare_answer(payload,kit,rules,draft,task):
     """Carry valid fields across corrections. Never change a model citation to another source."""
     cached=task.get('repair',{})
@@ -311,6 +345,10 @@ def prepare_answer(payload,kit,rules,draft,task):
         if not isinstance(f,dict):
             raise ValueError('findings[] — ожидается объект замечания')
         key=f.get('id')
+        duplicate = repeated_calculation(f, known, kit)
+        if duplicate:
+            task.setdefault('local_fallbacks', []).append(duplicate)
+            continue
         local=known.get(key)
         ref=f.get('contract') or {}
         if internal and isinstance(ref,dict) and ref.get('document_id')==kit.contract['id'] and isinstance(f.get('evidence'),list):
@@ -493,7 +531,7 @@ def run_review(store,oauth,id):
                                  for r in draft.rule_checks if r.status!='не проверено'},
                 'open_rules':[r.id for r in draft.rule_checks if r.status=='не проверено'],
                 'confirmed_findings': [{'id':f.id,'clause_id':f.contract.clause_id,'category':f.category,
-                                        'sources':[e.clause_id for e in f.evidence],'reason':f.explanation[:240]} for f in draft.findings],
+                                        'sources':[{'document_id':e.document_id,'clause_id':e.clause_id} for e in f.evidence],'reason':f.explanation[:240]} for f in draft.findings],
             }
             t['shortened']=pack_context(context)
             if t['shortened']:
@@ -598,7 +636,7 @@ def run_review(store,oauth,id):
                         final=checked
                         if t.get('local_fallbacks'):
                             resolved=sorted(set(t['local_fallbacks']))
-                            store.log(id,'verified_sources',{}, {'restored':resolved,'reason':'Проверенные локально правила сохранены вместо повторных ответов без ссылки.'})
+                            store.log(id,'verified_sources',{}, {'restored':resolved,'reason':'Повторный ответ не заменил расчёт или правило с уже проверенными ссылками.'})
                             t.pop('local_fallbacks',None)
                         for f in final.findings:f.decision='pending'
                         if out['unreviewed_clause_ids']:
