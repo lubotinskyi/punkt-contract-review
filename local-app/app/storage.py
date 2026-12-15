@@ -73,9 +73,12 @@ class Store:
         with self.connect() as c:
             return [json.loads(r['payload']) for r in c.execute('SELECT payload FROM tasks ORDER BY rowid DESC')]
 
-    def create(self,request):
+    def create(self,request,baseline=None):
         t={'id':uuid.uuid4().hex, 'created':now(),'request':request,'status':'queued','revision':0,
            'result':None,'approval':None,'history':[], 'steps':0,'tokens':0,'error':None,'lawyer_note':''}
+        if baseline:
+            t['baseline']=baseline
+            t['corrections']={item['id']:'pending' for item in baseline['items']}
         with self.connect() as c:
             c.execute('INSERT INTO tasks VALUES(?,?)',(t['id'],json.dumps(t,ensure_ascii=False)))
         return t
@@ -138,22 +141,30 @@ class Store:
             if revision!=t['revision']: raise ValueError('Версия изменилась. Обновите страницу.')
             if any(f['decision']=='pending' for f in t['result']['findings']):
                 raise ValueError('Примите или отклоните каждое замечание')
+            if 'pending' in t.get('corrections',{}).values():
+                raise ValueError('Проверьте исправления по каждой правке предыдущей версии.')
             t['approval']={'revision':revision,'digest':self.fingerprint(t),'at':now()}
         return self.mutate(id,action)
 
     @staticmethod
     def fingerprint(t):
-        return digest({'result':t['result'],'note':t['lawyer_note'],'request':t['request'],'revision':t['revision']})
+        payload={'result':t['result'],'note':t['lawyer_note'],'request':t['request'],'revision':t['revision']}
+        for key in ('protocol','baseline','corrections'):
+            if key in t:
+                payload[key]=t[key]
+        return digest(payload)
 
     def approved(self,t):
         a=t.get('approval')
         return bool(a and a['revision']==t['revision'] and a['digest']==self.fingerprint(t))
 
-    def send_test(self,id,revision):
+    def send_test(self,id,revision,protocol=None):
         def action(t,c):
             if revision!=t['revision'] or not self.approved(t): raise ValueError('Нужно подтвердить актуальную версию протокола')
             key=digest([id,self.fingerprint(t)])
             payload={'id':key,'task_id':id,'at':now(),'destination':'Локальный тестовый ящик','result':t['result'],'lawyer_note':t['lawyer_note']}
+            if protocol is not None:
+                payload={'id':key,'task_id':id,'at':now(),'destination':payload['destination'],'protocol':protocol}
             c.execute('INSERT OR IGNORE INTO outbox VALUES(?,?,?)',(key,id,json.dumps(payload,ensure_ascii=False)))
             t['delivery']={'id':key,'destination':'Локальный тестовый ящик'}
         return self.mutate(id,action)

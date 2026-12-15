@@ -34,19 +34,32 @@ class ReviewResult(BaseModel):
     reviewed_clause_ids: list[str]
     limitations: list[str] = Field(max_length=100)
 
+class ProtocolTemplate(BaseModel):
+    model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
+    heading: str = Field(default='Протокол разногласий', min_length=3, max_length=160)
+    reference: str = Field(default='', max_length=240)
+    introduction: str = Field(default='', max_length=2000)
+    signatures: bool = True
+
+
 class Decisions(BaseModel):
     revision: int
     findings: list[Finding] = Field(max_length=200)
     lawyer_note: str = Field(default='', max_length=5000)
+    protocol: ProtocolTemplate | None = None
+    corrections: dict[str, Literal['pending', 'fixed', 'open']] | None = None
 
 DEFAULT_REVIEW_TOKENS = 96000
 
 
 class StartReview(BaseModel):
     title: str = Field(min_length=1, max_length=160)
-    contract_id: str
-    template_id: str
-    policy_id: str
+    contract_id: str = Field(min_length=1)
+    template_id: str = Field(min_length=1)
+    policy_id: str = Field(min_length=1)
+    additional_policy_ids: list[str] = Field(default_factory=list, max_length=4)
+    previous_task_id: str | None = None
+    previous_revision: int | None = None
     specification_id: str | None = None
     supplier_id: str | None = None
     model: str = Field(default='', max_length=120)

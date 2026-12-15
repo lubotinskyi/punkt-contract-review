@@ -105,6 +105,31 @@ def display(entry):
     return entry['value']+' '+entry['unit']
 
 
+def proposed_clause(row, limit):
+    """Use only the comparator, event and units established by the source."""
+    if row.get('reason'):
+        return 'Уточнить условие и согласовать единицы и порядок расчёта.'
+    key = row['field'].split('-')[0]
+    value, unit = limit['value'], limit['unit']
+    text = limit['source']['quote'].casefold()
+    anchor = {'подписания':'с даты подписания договора', 'приемки':'со дня приёмки товара'}.get(limit['event'])
+    if key=='total' and unit in MONEY:
+        return f'Общая стоимость договора в соответствии со спецификацией составляет {value} {unit}.'
+    upper = re.search('не более|не дольше|не выше|не превыша|максимум', text)
+    if key=='advance' and upper and unit=='%':
+        return f'Предоплата не превышает {value}% общей стоимости договора.'
+    if upper and key in ('delivery','payment') and anchor and unit in ('кал. дн.','раб. дн.'):
+        term = 'Срок поставки' if key=='delivery' else 'Срок оплаты'
+        days = 'календарных' if unit=='кал. дн.' else 'рабочих'
+        if value=='1':
+            return f"{term} составляет не более одного {'календарного' if unit=='кал. дн.' else 'рабочего'} дня {anchor}."
+        return f'{term} составляет не более {value} {days} дней {anchor}.'
+    if key=='warranty' and unit=='мес.' and anchor and re.search('не менее|минимум',text):
+        amount='одного месяца' if value=='1' else value+' месяцев'
+        return f'Гарантийный срок составляет не менее {amount} {anchor}.'
+    return f"Привести условие «{row['label']}» в соответствие с основанием. Ориентир — {display(limit)}."
+
+
 def numeric_finding(row):
     if row['status']=='ok' or len(row['observed'])!=1 or len(row['limits'])!=1:
         return
@@ -117,10 +142,9 @@ def numeric_finding(row):
     title=row['label']+(' · сверка со спецификацией' if row['field'].startswith('spec-') else '')
     reason=row.get('reason','')
     return dict(id=row['field'],title=title,category=row.get('category','нужны данные'),
-                explanation=f"В договоре — {display(a)}, в основании — {display(b)}. {reason}".strip(),
+                explanation=f"В договоре — {display(a)}, в основании — {display(b).rstrip('.')}. {reason}".strip(),
                 contract=a['source'],evidence=sources,
-                suggestion='Уточнить условие и согласовать единицы и порядок расчёта.' if reason else
-                           f"Привести условие «{row['label']}» в соответствие с основанием. Ориентир — {display(b)}.")
+                suggestion=proposed_clause(row,b))
 
 
 def money(value):
@@ -136,7 +160,7 @@ WRITTEN = re.compile(rf'(?P<n>{DIGITS})\s*(?:{CURRENCY}\s*\.?\s*)?\((?P<w>{WORD_
 TAX = re.compile(rf'(в том числе|включая|плюс|сверх)\s+ндс\s*(?:по ставке\s*)?({DIGITS})\s*%\s*(?:в сумме|в размере|составляет|[-—–:=])?\s*({DIGITS})\s*({CURRENCY})')
 
 
-def arithmetic(contract,policy,spec):
+def arithmetic(contract,policy,spec,other_policies=()):
     contract_amounts = amounts(contract)
     for p in contract['clauses']:
         text=p['text'].lower().replace('ё','е')
@@ -156,11 +180,20 @@ def arithmetic(contract,policy,spec):
                 yield notice('vat-'+p['id'],'Расчёт НДС',reference(contract,p,m.start()),
                              f'При сумме {base} и ставке {rate}% расчёт даёт {tax}. В тексте указано {m[3]}.')
                 break
-    yield from linked_payments(contract,policy,contract_amounts)
+    for index, doc in enumerate([policy,*other_policies],1):
+        for issue in policy_findings(contract,doc,contract_amounts):
+            if index>1:
+                issue['id']+=f'-policy{index}'
+            yield issue
     if spec:
         if not contract_amounts['total']:
             yield from additional_costs(contract,spec)
         yield from spec_findings(contract,spec,contract_amounts['total'])
+
+
+def policy_findings(contract,policy,contract_amounts):
+    yield from linked_payments(contract,policy,contract_amounts)
+    seen=set()
     for norm in policy['clauses']:
         text=norm['text'].lower()
         if 'односторонн' not in text or not re.search(r'запрещ|не допуска|не вправе',text):
@@ -173,6 +206,9 @@ def arithmetic(contract,policy,spec):
                 if ('односторонн' in c and re.search(verb,c) and topic in c and
                     re.search(r'вправе|может|допускается|имеет право',c) and
                     not re.search(r'не (?:вправе|может|допускается|имеет права)|запрещ',c)):
+                    if key in seen:
+                        break
+                    seen.add(key)
                     yield notice(key,LABELS[key],reference(contract,clause),
                         'Договор даёт право на одностороннее действие, для которого в положении указан запрет.',
                         [reference(policy,norm)],'нарушение','Исключить одностороннее действие и согласовать порядок изменения договора.')

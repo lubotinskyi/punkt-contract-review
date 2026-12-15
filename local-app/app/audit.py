@@ -124,14 +124,16 @@ def local_matrix(kit,rules,draft,checks,supplier):
         if (kind=='total' and not kit.spec) or (kind=='supplier' and not kit.suppliers):
             set_row(row,'недостаточно данных',row.evidence,'Нет дополнительного документа для сверки.')
     if missing and len(draft.findings)<200:
-        names=' и '.join('количеству' if r.id.endswith('-quantity') else 'качеству' for r in missing)
+        names=' и '.join(dict.fromkeys('количеству' if r.id.endswith('-quantity') else 'качеству' for r in missing))
         target=next((r for r in missing if 'навигации' not in r.explanation),missing[0])
         draft.findings.append(Finding(id='acceptance',title='Отсутствие порядка приёмки',
-            contract=target.evidence,evidence=[target.basis],category='нарушение',
+            contract=target.evidence,evidence=list({r.basis.document_id:r.basis for r in missing}.values()),category='нарушение',
             explanation=f'Не установлен обязательный порядок приёмки по {names}. '+target.explanation,
             suggestion=f'Согласовать срок, способ проверки и акт приёмки по {names}.'))
     draft.rule_checks=rows
     draft.limitations=list(warnings(kit))+['Автоматические выводы охватывают распознанные условия. Проверьте неоднозначные формулировки и исключения.']
+    if len(kit.policies)>1:
+        draft.limitations.append('Положения сверены отдельно. Приоритет и применимость редакций определяет юрист.')
     return draft
 
 

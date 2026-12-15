@@ -122,6 +122,10 @@ class Toolkit:
             if request.get(key):self.docs[request[key]]=store.document(request[key])
         self.contract=self.docs[request['contract_id']]
         self.policy=self.docs[request['policy_id']]
+        self.policies = [self.policy]
+        for doc_id in request.get('additional_policy_ids', []):
+            self.docs[doc_id] = store.document(doc_id)
+            self.policies.append(self.docs[doc_id])
         self.template=self.docs[request['template_id']]
         self.spec=self.docs.get(request.get('specification_id'))
         self.suppliers=self.docs.get(request.get('supplier_id'))
@@ -134,11 +138,12 @@ class Toolkit:
             return value
         if 'document_id' in value and 'clause_id' in value:
             document = self.docs.get(value['document_id'])
-            if document is self.policy and isinstance(value['clause_id'], str):
-                # Split rules share a physical policy clause. Only resolve known rule keys.
-                if value['clause_id'].endswith(('-quantity', '-quality')):
-                    rule = policy_rules(self).get(value['clause_id'])
-                    if rule:
+            if document and document['role']=='policy' and isinstance(value['clause_id'], str):
+                # Do not let a rule alias move a quote to a different policy.
+                key = value['clause_id']
+                if key.endswith(('-quantity', '-quality')) or key.startswith('r'):
+                    rule = policy_rules(self).get(key)
+                    if rule and rule.basis.document_id == document['id']:
                         value = dict(value, clause_id=rule.basis.clause_id)
             clause = next((p for p in document['clauses'] if p['id'] == value['clause_id']), None) if document else None
             if clause:
@@ -159,12 +164,17 @@ class Toolkit:
                       'search_policy':self.policy,'search_specification':self.spec}[name]
             if not document:
                 return []
+            if name=='search_policy' and len(self.policies)>1:
+                hits=[hit for policy in self.policies for hit in search(policy,args['query'])]
+                return sorted(hits,key=lambda hit: -hit['score'])[:8]
             return search(document,args['query'])
         if name in {'check_numbers','lookup_supplier'} and args:raise ValueError('Инструмент не принимает аргументы')
         if name in ('check_numbers','lookup_supplier'):
             if name not in self.computed:
-                self.computed[name]=(numeric_checks(self.contract,self.policy,self.spec) if name=='check_numbers'
-                                    else lookup_supplier(self.contract,self.suppliers))
+                if name=='check_numbers':
+                    self.computed[name]=all_numeric_checks(self)
+                else:
+                    self.computed[name]=lookup_supplier(self.contract,self.suppliers)
             return self.computed[name]
         if name in {'validate_findings','finish_review'}:
             if set(args)!={'result'}:raise ValueError('Нужен result')
@@ -174,15 +184,26 @@ class Toolkit:
             return validate_result(result,self.docs,self.contract)
         raise ValueError('Инструмент не разрешён')
 
+def all_numeric_checks(kit):
+    checks=numeric_checks(kit.contract,kit.policy,kit.spec)
+    for number,policy in enumerate(getattr(kit,'policies',[])[1:],2):
+        for check in numeric_checks(kit.contract,policy):
+            if check['limits']:
+                checks.append(dict(check,field=f"{check['field']}-policy{number}"))
+    return checks
+
+
 def demo_result(kit, checks=None, supplier=None):
     findings=[]
-    checks = numeric_checks(kit.contract,kit.policy,kit.spec) if checks is None else checks
+    checks = all_numeric_checks(kit) if checks is None else checks
     findings.extend(item for c in checks if (item:=numeric_finding(c)))
-    findings.extend(arithmetic(kit.contract,kit.policy,kit.spec))
-    for ref, day, limit in delivery_exceptions(kit.contract, kit.policy):
-        findings.append(dict(id='delivery-exception-'+ref['clause_id'],title='Исключение из срока поставки',
-            category='нарушение', explanation=f"Пункт разрешает передачу на {day}-й календарный день, предел по положению — {limit['value']} дней.",
-            contract=ref, evidence=[limit['source']], suggestion='Привести срок передачи этой партии в соответствие с положением.', decision='pending'))
+    findings.extend(arithmetic(kit.contract,kit.policy,kit.spec,getattr(kit,'policies',[])[1:]))
+    for n, policy in enumerate(getattr(kit,'policies',[kit.policy]),1):
+        for ref, day, limit in delivery_exceptions(kit.contract, policy):
+            suffix = '' if n==1 else f'-policy{n}'
+            findings.append(dict(id='delivery-exception-'+ref['clause_id']+suffix,title='Исключение из срока поставки',
+                category='нарушение', explanation=f"Пункт разрешает передачу на {day}-й календарный день, предел по положению — {limit['value']} дней.",
+                contract=ref, evidence=[limit['source']], suggestion=f"Установить срок передачи этой партии не позднее {limit['value']}-го календарного дня с даты подписания договора.", decision='pending'))
     findings.extend(conflicts(kit.contract))
     findings.extend(unresolved_references(kit.contract))
     supplier=lookup_supplier(kit.contract,kit.suppliers) if supplier is None else supplier
@@ -470,7 +491,7 @@ def run_review(store,oauth,id):
         mode=t['request']['mode']
         if mode not in ('demo','gigachat'):
             raise ValueError('Архивный режим. Создайте новую проверку с GigaChat.')
-        for document in (kit.contract, kit.policy, kit.template):
+        for document in (kit.contract, *kit.policies, kit.template):
             if not any(len(clause['text'].strip())>=3 for clause in document['clauses']):
                 raise ValueError('Нет читаемого текста в обязательном документе: ' + document['name'])
         stage='Сверка условий и реквизитов'
@@ -511,6 +532,9 @@ def run_review(store,oauth,id):
         tools=[tool for tool in giga_tools(rules) if tool['name'] not in
                {'check_numbers','lookup_supplier','validate_findings'} and (kit.spec or tool['name']!='search_specification')]
         instructions=INSTRUCTIONS + CLASSIFICATION_GUIDE
+        if len(kit.policies)>1:
+            instructions += (' Проверь каждое положение отдельно. У дополнительных положений ключи правил начинаются с r2-, r3- и далее. '
+                             'Не назначай приоритет документов без прямого указания. При несовместимых нормах запроси решение юриста.')
         if not t['history']:
             context = {
                 'task': 'Проверить договор поставки по каждому правилу и найти противоречия между пунктами.',

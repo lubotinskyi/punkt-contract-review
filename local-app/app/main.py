@@ -1,15 +1,13 @@
-import re
-import io
 import json
-import os
 import secrets
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from fastapi import FastAPI, Request, UploadFile, File, Form, HTTPException
-from fastapi.responses import FileResponse, JSONResponse, HTMLResponse, Response
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
-from docx import Document
+from .exports import MIME, protocol_data, protocol_word, review_sheet
+from .versions import snapshot
 from .storage import Store
 from .giga import GigaChat
 from .documents import parse_document, validate_result
@@ -79,7 +77,15 @@ def create_app(data_dir=None,oauth_client=None):
         return {'ok': True, 'selected': selected}
 
     @app.get('/api/tasks')
-    def tasks():return [{k:t[k] for k in ['id','created','request','status','revision','error']} for t in store.tasks()]
+    def tasks():
+        result=[]
+        for t in store.tasks():
+            findings=(t.get('result') or {}).get('findings',[])
+            result.append({k:t[k] for k in ['id','created','request','status','revision','error']} |
+                          dict(approved=store.approved(t),count=len(findings),
+                               accepted=sum(f['decision']=='accepted' for f in findings),
+                               pending=sum(f['decision']=='pending' for f in findings)))
+        return result
 
     @app.get('/api/tasks/{id}')
     def task(id:str):
@@ -94,9 +100,20 @@ def create_app(data_dir=None,oauth_client=None):
         r=body.model_dump()
         for key,role in [('contract_id','contract'),('template_id','template'),('policy_id','policy'),('specification_id','specification'),('supplier_id','suppliers')]:
             if r.get(key) and store.document(r[key])['role']!=role:raise ValueError('Неверная роль документа: '+role)
+        seen={store.document(body.policy_id)['sha256']}
+        for key in body.additional_policy_ids:
+            policy=store.document(key)
+            if policy['role']!='policy':
+                raise ValueError('Дополнительный документ должен быть положением.')
+            if policy['sha256'] in seen:
+                raise ValueError('Одно и то же положение выбрано дважды.')
+            seen.add(policy['sha256'])
+        if bool(body.previous_task_id)!=(body.previous_revision is not None):
+            raise ValueError('Выберите утверждённую проверку и её версию.')
+        baseline=snapshot(store,r) if body.previous_task_id else None
         if body.mode=='gigachat':
             if body.model not in {m['id'] for m in oauth.models()}:raise ValueError('Выберите доступную модель')
-        t=store.create(r)
+        t=store.create(r,baseline)
         workers.submit(run_review,store,oauth,t['id'])
         return {'id':t['id']}
 
@@ -133,7 +150,8 @@ def create_app(data_dir=None,oauth_client=None):
                 raise ValueError('Откройте прерванную проверку с сохранённым результатом')
             task['status'] = 'completed'
             task['result']['summary'] = 'Юрист продолжил проверку по сохранённым результатам.'
-            task['result']['limitations'].append('Автоматическая проверка не завершена. Требуется ручной анализ условий.')
+            task['result']['limitations']=[*task['result']['limitations'][:99],
+                                           'Автоматическая проверка не завершена. Требуется ручной анализ условий.']
             task['error'] = None
             task.pop('diagnostic',None)
             task['approval'] = None
@@ -151,8 +169,27 @@ def create_app(data_dir=None,oauth_client=None):
             result=ReviewResult.model_validate({**t['result'],'findings':[f.model_dump() for f in body.findings]})
             kit=Toolkit(store,t['request']);validation=validate_result(result,kit.docs,kit.contract)
             if not validation['valid']:raise ValueError('; '.join(validation['errors']))
+            if body.protocol is not None:
+                t['protocol']=body.protocol.model_dump()
+            if body.corrections is not None:
+                if set(body.corrections) != set(t.get('corrections',{})):
+                    raise ValueError('Список исправлений не соответствует предыдущему протоколу.')
+                if t.get('baseline'):
+                    t['corrections']=body.corrections
             t['result']=result.model_dump();t['lawyer_note']=body.lawyer_note;t['revision']+=1;t['approval']=None;t.pop('delivery',None)
-        updated=store.mutate(id,change);updated.pop('history',None);return updated
+        updated=store.mutate(id,change)
+        store.log(id,'lawyer_save',{'revision':body.revision},
+                  {'revision':updated['revision'],'accepted':sum(f.decision=='accepted' for f in body.findings),
+                   'rejected':sum(f.decision=='rejected' for f in body.findings)})
+        return task(id)
+
+    @app.get('/api/tasks/{id}/preview')
+    def preview(id:str,revision:int):
+        t=store.task(id)
+        if t['revision']!=revision or t['status']!='completed' or not t['result']:
+            raise ValueError('Откройте актуальную сохранённую версию отчёта.')
+        return {**protocol_data(t),'approved':store.approved(t),
+                'pending':sum(f['decision']=='pending' for f in t['result']['findings'])}
 
     @app.post('/api/tasks/{id}/approve')
     def approve(id:str,body:Revision):
@@ -160,49 +197,32 @@ def create_app(data_dir=None,oauth_client=None):
 
     @app.post('/api/tasks/{id}/send-test')
     def send(id:str,body:Revision):
-        t=store.send_test(id,body.revision);store.log(id,'test_delivery',{},t['delivery']);return t['delivery']
+        saved=store.task(id)
+        if not store.approved(saved) or saved['revision']!=body.revision:
+            raise ValueError('Нужно подтвердить актуальную версию протокола')
+        t=store.send_test(id,body.revision,protocol_data(saved))
+        store.log(id,'test_delivery',{},t['delivery'])
+        return t['delivery']
 
     @app.get('/api/tasks/{id}/export/{format}')
-    def export(id:str,format:str):
+    def export(id:str,format:str,revision:int | None=None):
         t=store.task(id)
+        if revision is not None and revision!=t['revision']:
+            raise HTTPException(409,'Версия изменилась. Откройте проверку заново.')
         if not store.approved(t):raise HTTPException(403,'Сначала подтвердите актуальную версию')
         if format=='json':
             payload={'title':t['request']['title'],'mode':t['request']['mode'],'result':t['result'],'lawyer_note':t['lawyer_note'],'approval':t['approval']}
+            payload.update(revision=t['revision'],coverage=t.get('coverage',{}),protocol=protocol_data(t),
+                           baseline=t.get('baseline'),corrections=t.get('corrections',{}))
             return Response(json.dumps(payload,ensure_ascii=False,indent=2),media_type='application/json',headers={'Content-Disposition':'attachment; filename="review.json"'})
-        if format!='docx':raise ValueError('Неизвестный формат')
-        d=Document();d.add_heading('Протокол разногласий',0)
-        d.add_paragraph(t['request']['title']);d.add_paragraph('Режим: '+('проверка по правилам' if t['request']['mode']=='demo' else ('GigaChat' if t['request']['mode']=='gigachat' else 'ChatGPT OAuth')))
-        d.add_paragraph(t['result']['summary'])
-        def source_label(ref):
-            document = store.document(ref['document_id'])
-            clause = next((c for c in document['clauses'] if c['id'] == ref['clause_id']), {})
-            number = re.match(r'^\s*(\d+(?:\.\d+)*)[.)]\s', clause.get('text', ''))
-            parts = [document['name'], '§ '+number[1] if number else ref['clause_id']]
-            if clause.get('page'):
-                parts.append(f"стр. {clause['page']}" + (f"–{clause['page_end']}" if clause.get('page_end') else ''))
-            if clause.get('location'):
-                parts.append(clause['location'])
-            return ', '.join(parts)
-        for f in t['result']['findings']:
-            if f['decision']!='accepted':continue
-            d.add_heading(f['title'],2);d.add_paragraph('Категория: '+f['category'])
-            d.add_paragraph(source_label(f['contract'])+': '+f['contract']['quote'])
-            d.add_paragraph(f['explanation'])
-            for ref in f['evidence']:
-                prefix = 'Другой пункт договора' if ref['document_id']==t['request']['contract_id'] else 'Основание'
-                d.add_paragraph(prefix+': '+source_label(ref)+' — '+ref['quote'])
-            if f['suggestion']:d.add_paragraph('Предложение: '+f['suggestion'])
-        if t['result'].get('rule_checks'):
-            d.add_heading('Проверка по правилам',2)
-            for rule in t['result']['rule_checks']:
-                d.add_paragraph(rule['status']+' — '+rule['requirement'])
-                if rule['explanation']:d.add_paragraph(rule['explanation'])
-        d.add_heading('Ограничения проверки',2)
-        for item in t['result']['limitations']:d.add_paragraph(item)
-        if t['lawyer_note']:d.add_paragraph('Комментарий юриста: '+t['lawyer_note'])
-        d.add_paragraph('Подтверждённая версия: '+str(t['revision'])+' / '+t['approval']['at'])
-        out=io.BytesIO();d.save(out)
-        return Response(out.getvalue(),media_type='application/vnd.openxmlformats-officedocument.wordprocessingml.document',headers={'Content-Disposition':'attachment; filename="protocol.docx"'})
+        if format=='docx':
+            name,content='protocol',protocol_word(t)
+        elif format=='sheet':
+            name,content='review',review_sheet(t,store)
+        else:
+            raise ValueError('Неизвестный формат')
+        return Response(content,media_type=MIME,headers={
+            'Content-Disposition':f'attachment; filename="{name}-v{t["revision"]}.docx"'})
 
     return app
 

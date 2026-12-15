@@ -42,15 +42,23 @@ SKIP_PREFIXES = tuple(json.loads(Path(__file__).with_name('policy_metadata.json'
 
 def policy_rules(kit):
     rules = {}
-    for clause in kit.policy['clauses']:
+    for index, policy in enumerate(getattr(kit,'policies',[kit.policy]), 1):
+        prefix = '' if index==1 else f'r{index}-'
+        rules.update(document_rules(policy, prefix))
+    return rules
+
+
+def document_rules(policy, prefix):
+    rules = {}
+    for clause in policy['clauses']:
         text = clause['text']
         if len(text.strip()) < 3 or text.startswith(SKIP_PREFIXES):
             continue
         aspects = ('по количеству', 'по качеству') if re.search(r'при[её]мк.*по количеству и качеству', text, re.I) else ('',)
         for aspect in aspects:
-            key = clause['id'] + ('-quantity' if aspect == 'по количеству' else '-quality' if aspect else '')
+            key = prefix + clause['id'] + ('-quantity' if aspect == 'по количеству' else '-quality' if aspect else '')
             rules[key] = RuleCheck(id=key, requirement=f'Порядок приёмки {aspect}' if aspect else text,
-                                   status='не проверено', basis={**citation(kit.policy, clause), 'quote': text[:4000]})
+                                   status='не проверено', basis={**citation(policy, clause), 'quote': text[:4000]})
 
     return rules
 
