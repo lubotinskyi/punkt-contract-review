@@ -4,6 +4,7 @@ import time
 from pydantic import ValidationError
 from .models import ReviewResult, Finding
 from .retrieval import alignment
+from .conditions import arithmetic, numeric_finding
 from .terms import conflicts, unresolved_references
 from .rule_checks import CLASSIFICATION_GUIDE, SECURITY_GUIDE, policy_rules, add_missing_findings
 from .documents import citation, delivery_exceptions, search, numeric_checks, lookup_supplier, validate_result
@@ -160,12 +161,8 @@ class Toolkit:
 def demo_result(kit, checks=None, supplier=None):
     findings=[]
     checks = numeric_checks(kit.contract,kit.policy,kit.spec) if checks is None else checks
-    for c in checks:
-        if c['status']!='mismatch':continue
-        findings.append({'id':c['field'],'title':c['label']+': отклонение','category':c['category'],
-                         'explanation':f"В договоре {c['observed'][0]['value']}, в основании {c['limits'][0]['value']}. Проверьте условия применения.",
-                         'contract':c['observed'][0]['source'],'evidence':[c['limits'][0]['source']],
-                         'suggestion':'Уточнить условие по приведённому основанию.','decision':'pending'})
+    findings.extend(item for c in checks if (item:=numeric_finding(c)))
+    findings.extend(arithmetic(kit.contract,kit.policy,kit.spec))
     for ref, day, limit in delivery_exceptions(kit.contract, kit.policy):
         findings.append(dict(id='delivery-exception-'+ref['clause_id'],title='Исключение из срока поставки',
             category='нарушение', explanation=f"Пункт разрешает передачу на {day}-й календарный день, предел по положению — {limit['value']} дней.",
@@ -173,9 +170,9 @@ def demo_result(kit, checks=None, supplier=None):
     findings.extend(conflicts(kit.contract))
     findings.extend(unresolved_references(kit.contract))
     supplier=lookup_supplier(kit.contract,kit.suppliers) if supplier is None else supplier
-    if supplier['status'] in {'missing','invalid'}:
+    if supplier['status'] in {'missing','invalid','mismatch'}:
         findings.append({'id':'supplier','title':'Проверка поставщика','category':'нужны данные','explanation':supplier['reason'],
-                         'contract':supplier['source'],'evidence':[],'suggestion':'Проверить реквизиты вручную.','decision':'pending'})
+                         'contract':supplier['source'],'evidence':supplier.get('records',[]),'suggestion':'Проверить реквизиты вручную.','decision':'pending'})
     limits=['Смысловая проверка и поиск пропущенных условий не выполнены.','Распознаются только поддерживаемые форматы числовых условий.']
     if len(findings)>200:
         limits.append(f'Показаны первые 200 замечаний из {len(findings)}. Для проверки оставшихся разделите документ.')

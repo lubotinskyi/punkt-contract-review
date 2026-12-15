@@ -4,7 +4,8 @@ import re
 import uuid
 from .terms import conflicts, reference
 from pathlib import Path
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
+from .conditions import amounts, numeric_checks
 from .pdf_reader import read_pdf, SECTION
 from .word_reader import read_word
 from .retrieval import search
@@ -54,42 +55,9 @@ def verify_citation(c,docs,allowed_roles=None):
 def citation(d,p):
     return reference(d,p)
 
-FIELDS={
- 'delivery':('Срок поставки',r'срок\s+поставки[^\d\n]{0,45}(\d+)'),
- 'payment':('Срок оплаты',r'срок\s+оплаты[^\d\n]{0,45}(\d+)'),
- 'advance':('Предоплата',r'(?:предоплата|аванс)[^\d\n]{0,35}(\d+(?:[.,]\d+)?)\s*%'),
- 'warranty':('Гарантия',r'гаранти[яй][^\d\n]{0,35}(\d+)\s*месяц'),
- 'total':('Сумма договора',r'(?:общая\s+стоимость|сумма\s+договора|итого)[^\d\n]{0,25}([\d ]+(?:[.,]\d{1,2})?)\s*(?:руб|₽)'),
-}
-
-def values(d,pattern):
-    out=[]
-    for p in d['clauses']:
-        for m in re.finditer(pattern,p['text'],re.I):
-            try: out.append({'value':str(Decimal(m.group(1).replace(' ','').replace(',','.'))),'source':citation(d,p)})
-            except InvalidOperation: pass
-    return out
-
-RUSSIAN_TENS = dict(zip(
-    ('двадцать', 'тридцать', 'сорок', 'пятьдесят', 'шестьдесят',
-     'семьдесят', 'восемьдесят', 'девяносто'), range(20, 100, 10)
-))
-PARAPHRASED_DELIVERY = re.compile(
-    r'\bтовар\s+переда[её]тся\s+через\s+(' + '|'.join(RUSSIAN_TENS)
-    + r')\s+календарных\s+дней\s+с\s+даты\s+(?:заключения|подписания)\s+договора\b', re.I
-)
-
-def delivery_values(contract, pattern):
-    observed = values(contract, pattern)
-    for clause in contract['clauses']:
-        for match in PARAPHRASED_DELIVERY.finditer(clause['text']):
-            observed.append({'value': str(RUSSIAN_TENS[match[1].lower()]),
-                             'source': citation(contract, clause)})
-    return observed
-
 def delivery_exceptions(contract, policy):
     """Compare explicit calendar-day exceptions measured from signing."""
-    limits = values(policy, FIELDS['delivery'][1])
+    limits = amounts(policy)['delivery']
     if len(limits) != 1:
         return []
     limit = limits[0]
@@ -117,48 +85,46 @@ def delivery_deadline_conflicts(contract):
             if f['id'].startswith('delivery-conflict-')]
 
 
-def numeric_checks(contract,policy,spec=None):
-    checks=[]
-    for key,(label,pattern) in FIELDS.items():
-        observed=delivery_values(contract,pattern) if key=='delivery' else values(contract,pattern)
-        limits=values(spec if key=='total' and spec else policy,pattern)
-        if len(observed)!=1 or len(limits)!=1:
-            checks.append({'field':key,'label':label,'status':'unresolved','reason':'Нет однозначной пары значений','observed':observed,'limits':limits});continue
-        a=Decimal(observed[0]['value']);b=Decimal(limits[0]['value'])
-        quote=limits[0]['source']['quote'].lower()
-        if key in {'delivery','payment'}:
-            def unit(s):
-                s=s.lower()
-                return 'work' if 'рабоч' in s else 'calendar' if 'календар' in s else None
-            if (key == 'delivery' and PARAPHRASED_DELIVERY.search(observed[0]['source']['quote'])
-                    and not re.search(r'с\s+даты\s+(?:заключения|подписания)\s+договора\b', quote)):
-                checks.append({'field':key,'label':label,'status':'unresolved','reason':'Различаются события отсчёта','observed':observed,'limits':limits});continue
-            if unit(observed[0]['source']['quote'])!=unit(quote) or unit(quote) is None:
-                checks.append({'field':key,'label':label,'status':'unresolved','reason':'Не совпадают или не указаны единицы времени','observed':observed,'limits':limits});continue
-        if key=='total': bad=a!=b
-        elif key=='warranty' and ('не менее' in quote or 'минимум' in quote): bad=a<b
-        elif 'не более' in quote or 'не дольше' in quote or 'максимум' in quote: bad=a>b
-        else:
-            checks.append({'field':key,'label':label,'status':'unresolved','reason':'Нет однозначного оператора ограничения','observed':observed,'limits':limits});continue
-        category='на согласование' if bad and 'согласован' in quote else 'нарушение'
-        checks.append({'field':key,'label':label,'status':'mismatch' if bad else 'ok','category':category,'observed':observed,'limits':limits})
-    return checks
-
 def inn_valid(s):
-    if not s.isdigit() or len(s) not in (10,12): return False
+    if not s.isdigit() or len(set(s))==1 or len(s) not in (10,12): return False
     def checksum(weights): return str(sum(int(s[i])*w for i,w in enumerate(weights))%11%10)
     if len(s)==10: return checksum([2,4,10,3,5,9,4,6,8])==s[9]
     return checksum([7,2,4,10,3,5,9,4,6,8])==s[10] and checksum([3,7,2,4,10,3,5,9,4,6,8])==s[11]
 
 def lookup_supplier(contract,suppliers=None):
-    found=[{'value':m.group(1),'source':citation(contract,p)} for p in contract['clauses'] for m in re.finditer(r'ИНН\s*[:№]?\s*(\d{10,12})(?!\d)',p['text'],re.I)]
-    if len(found)!=1:return {'status':'unresolved','reason':'ИНН отсутствует или неоднозначен'}
-    inn=found[0]['value']; source=found[0]['source']
-    if not inn_valid(inn):return {'status':'invalid','inn':inn,'source':source,'reason':'Не прошла контрольная сумма ИНН'}
-    if not suppliers:return {'status':'unresolved','inn':inn,'source':source,'reason':'Справочник не загружен'}
-    match=[p for p in suppliers['clauses'] if re.search(r'(?<!\d)'+inn+r'(?!\d)',p['text'])]
-    if not match:return {'status':'missing','inn':inn,'source':source,'reason':'Поставщик не найден в локальном справочнике'}
-    return {'status':'found','inn':inn,'source':source,'records':[citation(suppliers,p) for p in match]}
+    from .terms import facts
+    details = [f for f in facts(contract) if f.scope=='поставщик']
+    inns = {f.value:f for f in details if f.key=='inn'}
+    if len(inns)!=1:
+        invalid=next((p for p in contract['clauses'] if re.search(r'ИНН\s*(?:поставщика)?\s*[:№]?\s*\d+',p['text'],re.I)
+                      and 'покупател' not in p['text'].lower()),None)
+        if invalid and not inns:
+            return dict(status='invalid',source=citation(contract,invalid),reason='Проверьте длину и формат ИНН поставщика.')
+        return {'status':'unresolved','reason':'ИНН отсутствует или неоднозначен'}
+    inn,fact=next(iter(inns.items()))
+    source=reference(contract,next(p for p in contract['clauses'] if p['id']==fact.clause),fact.offset)
+    result={'inn':inn,'source':source}
+    if not inn_valid(inn):
+        return dict(result,status='invalid',reason='Не прошла контрольная сумма ИНН')
+    if not suppliers:
+        return dict(result,status='unresolved',reason='Справочник не загружен')
+    records=[citation(suppliers,p) for p in suppliers['clauses'] if re.search(r'(?<!\d)'+inn+r'(?!\d)',p['text'])]
+    if not records:
+        return dict(result,status='missing',reason='Поставщик не найден в локальном справочнике')
+    result['records']=records[:8]
+    columns=re.split(r'[;,|\t]',suppliers['clauses'][0]['text'].lower())
+    for key,label in [('kpp','кпп'),('bic','бик'),('account','р/с')]:
+        index=next((i for i,name in enumerate(columns) if name.strip()==label),None)
+        field=next((f for f in details if f.key==key),None)
+        if not field or index is None:
+            continue
+        choices={row[index].strip() for r in records if len(row:=re.split(r'[;,|\t]',r['quote']))>index}
+        if choices and field.value not in choices:
+            item=next(p for p in contract['clauses'] if p['id']==field.clause)
+            result['source']=reference(contract,item,field.offset)
+            return dict(result,status='mismatch',reason=label.upper()+' не совпадает с записью по ИНН в справочнике.')
+    return dict(result,status='found')
+
 
 def validate_result(result,docs,contract):
     errors=[];seen=set()

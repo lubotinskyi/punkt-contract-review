@@ -83,8 +83,8 @@ SUBJECT = re.compile(
     r'\b(?P<signing>дата (?:заключения|подписания)|договор (?:подписан|заключен))|'
     r'\b(?P<warranty>гаранти\w*)|\b(?P<acceptance>приемк\w*|проверка (?:качества|количества))|'
     r'\b(?P<advance>аванс\w*|предоплат\w*|предварительн\w+ оплат\w*)|'
-    r'\b(?P<payment>оплат\w*|оплач\w*|платеж\w*|расчет\w*|перечисл\w*|постоплат\w*)|'
-    r'\b(?P<delivery>поставк\w*|поставить|поставля\w*|поставлен\w*|отгруз\w*|'
+    r'\b(?P<payment>оплат\w*|оплач\w*|уплач\w*|платеж\w*|расчет\w*|перечисл\w*|постоплат\w*)|'
+    r'\b(?P<delivery>поставк\w*|поставить|поставля(?:ется|ются|ет|ют)|поставлен(?:о|а|ы)?\b|отгруз\w*|'
     r'переда(?:ча|чи|ть|ется|ются|ет|ют|н\w*)|достав\w*)')
 TOTAL = re.compile(r'\b(?:(?:общ\w+|итогов\w+) (?:цен\w*|стоимост\w*|сумм\w*)|(?:цена|сумма|стоимость) (?:настоящего )?договора|итого|всего к оплате)\b')
 PCT_SUBJECT = re.compile(
@@ -160,7 +160,10 @@ def last(pattern, text):
 
 
 def temporal_subject(prefix):
-    return last(SUBJECT, EVENT.sub('',prefix))
+    phrase = EVENT.sub('',prefix)
+    if re.search(r'\b(?:аванс|предоплат)\w*',phrase) and not re.search(r'\b(?:остаток|постоплат|окончательн)',phrase):
+        return 'advance'
+    return last(SUBJECT,phrase)
 
 
 def measure_value(raw,unit):
@@ -183,6 +186,7 @@ def clause_facts(clause):
     """Keep the original clause and offset so long citations include the actual value."""
     text = clause['text'].lower().replace('ё','е').replace('\xa0',' ')
     cid = clause['id']
+    heading = re.match(r'^\s*(?:\d+(?:\.\d+)*[.)]?\s+)?(предоплата|аванс|гарантия|приемка|срок поставки|срок оплаты)\.',text)
     for m in DETAILS.finditer(text):
         key = next(k for k,v in m.groupdict().items() if v)
         yield Fact(key,m[5],'',cid,scope=party(text[:m.end()]) or 'поставщик',offset=m.start())
@@ -221,19 +225,27 @@ def clause_facts(clause):
                 yield Fact(key,'6','мес.',cid,event(phrase),lot,segment.start()+m.start())
         for m in MEASURE.finditer(phrase):
             prefix, suffix = phrase[:m.start()], phrase[m.end():]
+            if heading and segment.start()>=heading.end() and not re.search(r'[.;]',text[heading.end():segment.start()]):
+                prefix=heading[1]+' '+prefix
             position = segment.start()+m.start()
             value, unit = measure_value(number(m['n']),m['unit'])
             domain = lot
             trigger = ''
             if unit == '%':
                 key = last(PCT_SUBJECT, prefix)
-                if not key and re.search(r'до (?:начала )?(?:отгрузки|поставки|передачи)',phrase):
+                if not key and re.search(r'до (?:начала )?(?:отгрузки|поставки|передачи|отправки)',phrase):
+                    key = 'security' if re.search('резервирован|обеспечительн',phrase) else 'advance'
+                if not key and re.search('предварительный платеж',prefix):
                     key = 'advance'
+                if key=='penalty' and re.search(r'ограничен|предел|не может превышать',prefix):
+                    key='cap'
                 if key in {'penalty','fine','cap'}:
                     if re.search(r'(?:но )?не более\s*$',prefix) and '%' in prefix:
                         key = 'cap'
                     domain += party(phrase)
             elif unit in ('RUB','USD','EUR','CNY'):
+                if re.search(r'\(\s*$',prefix) and re.search(CURRENCY,prefix):
+                    continue
                 if not TOTAL.search(prefix) or re.search(r'(?:ндс|в том числе|включая|за единицу)[^;]{0,40}$',prefix):
                     continue
                 key = 'total'
@@ -241,12 +253,16 @@ def clause_facts(clause):
             elif unit in ('шт.','кг','т','компл.'):
                 key = 'quantity'
                 subject = re.search(r'количество\s+([а-я]+)\b', prefix)
-                if subject and subject[1] not in ('товара','товаров','составляет','по'):
+                if re.match(r'\s+из (?:общего|них)',suffix):
+                    continue
+                if subject and subject[1] not in ('товара','товаров','составляет','по','и'):
                     domain += subject[1]
                 elif not re.search(r'количеств|всего|итого',prefix):
                     continue
             else:
                 key = temporal_subject(prefix)
+                if key=='delivery' and re.search(r'гаранти\w*.{0,80}(?:замененн|заменен)',prefix):
+                    key='warranty'
                 if not key and re.search(r'в течение\s*$',prefix):
                     action = SUBJECT.search(EVENT.sub('',suffix))
                     if action:
@@ -273,7 +289,19 @@ def conflicts(contract, extracted=None):
     clauses = {p['id']:p for p in contract['clauses']}
     groups = defaultdict(dict)
     seen = set()
-    for fact in facts(contract) if extracted is None else extracted:
+    extracted = facts(contract) if extracted is None else extracted
+    advances = [f for f in extracted if f.key=='advance' and f.unit=='%' and not f.scope]
+    balances = [f for f in extracted if f.key=='balance' and f.unit=='%' and not f.scope]
+    if len(advances)==len(balances)==1:
+        a,b = advances[0],balances[0]
+        total = Decimal(a.value)+Decimal(b.value)
+        if total!=100:
+            yield dict(id='schedule',title='Доли платежей не дают 100%',category='на согласование',
+                       explanation=f'Аванс {a.value}% и остаток {b.value}% в сумме дают {total}%. Проверьте наличие других платежей.',
+                       contract=reference(contract,clauses[a.clause],a.offset),
+                       evidence=[reference(contract,clauses[b.clause],b.offset)],
+                       suggestion='Уточнить график оплаты, чтобы сумма долей по договору составляла 100%.')
+    for fact in extracted:
         if ':исключение' in fact.scope:
             continue
         kind = 'дни' if fact.unit.endswith('дн.') else fact.unit

@@ -1,0 +1,270 @@
+"""Document-derived comparisons and arithmetic. Never assume a tax rate or exchange rate."""
+from collections import defaultdict
+from decimal import Decimal, ROUND_HALF_UP
+import re
+
+from .terms import (DIGITS, CURRENCY, LABELS, WORD_AMOUNT, currency,
+                    facts, number, reference)
+
+
+CORE = ('delivery','payment','advance','warranty','total')
+ADDITIONAL = ('acceptance','penalty','fine','cap','security','termination','vat','quantity')
+MONEY = {'RUB','USD','EUR','CNY'}
+
+
+def amounts(document):
+    values = defaultdict(list)
+    if not document:
+        return values
+    clauses = {p['id']:p for p in document['clauses']}
+    for f in facts(document):
+        if f.key not in CORE+ADDITIONAL+('balance',) or ':исключение' in f.scope:
+            continue
+        if f.key in ('advance','security','balance') and f.unit!='%':
+            continue
+        if f.key=='total' and f.unit not in MONEY:
+            continue
+        values[f.key].append({'value':f.value, 'unit':f.unit, 'event':f.event, 'scope':f.scope,
+                              'source':reference(document,clauses[f.clause],f.offset)})
+    return values
+
+
+def compare(key, observed, limits, *, exact=False):
+    row = {'field':key,'label':LABELS[key],'status':'unresolved','observed':observed,'limits':limits}
+    if len(observed)!=1 or len(limits)!=1:
+        return dict(row,reason='Нет однозначной пары значений')
+    a,b=observed[0],limits[0]
+    if a['unit']!=b['unit']:
+        if a['unit'] in MONEY and b['unit'] in MONEY:
+            return dict(row,status='mismatch',field='currency',label=LABELS['currency'],
+                        category='на согласование',reason='Валюты различаются. Курс не задан, суммы не пересчитывались.')
+        return dict(row,reason='Не совпадают или не указаны единицы измерения')
+    if a['scope']!=b['scope'] and (a['scope'] and b['scope'] or ':начало' in a['scope']+b['scope']):
+        return dict(row,reason='Разные стороны или этапы исполнения')
+    if a['event'] and b['event'] and a['event']!=b['event']:
+        return dict(row,reason='Различаются события отсчёта')
+    if key in ('delivery','payment','acceptance') and a['unit']=='дн.':
+        return dict(row,reason='Не указано, рабочие или календарные дни')
+    if b['event'] and not a['event'] and not exact:
+        return dict(row,reason='В договоре не указано событие отсчёта')
+    quote=b['source']['quote'].lower().replace('ё','е')
+    x,y = (a['value'],b['value']) if a['unit']=='дата' else (Decimal(a['value']),Decimal(b['value']))
+    if exact and key in ('delivery','payment') and x<y and 'точно' not in quote:
+        if 'не позднее' in quote or 'не более' in quote:
+            return dict(row,status='ok')
+        return dict(row,reason='В договоре указан более ранний срок. Уточните, разрешено ли досрочное исполнение.')
+    if exact or key=='total':
+        bad=x!=y
+    elif re.search(r'не менее|минимум|не ниже|как минимум',quote):
+        bad=x<y
+    elif re.search(r'не более|не дольше|максимум|не выше|не превыша|не позднее',quote):
+        bad=x>y
+    elif key=='vat' and 'ставка' in quote:
+        bad=x!=y
+    else:
+        return dict(row,reason='Нет однозначного оператора ограничения')
+    category='на согласование' if bad and 'согласован' in quote else 'нарушение'
+    return dict(row,status='mismatch' if bad else 'ok',category=category)
+
+
+def numeric_checks(contract,policy,spec=None):
+    observed,limits,table=amounts(contract),amounts(policy),amounts(spec)
+    checks=[]
+    for key in CORE+ADDITIONAL:
+        norm=table[key] if key=='total' and spec else limits[key]
+        if key in CORE or (observed[key] and norm):
+            checks.append(compare(key,observed[key],norm))
+            if len(observed[key])>1 and len(norm)==1:
+                for i,item in enumerate(observed[key],1):
+                    individual=compare(key,[item],norm)
+                    if individual['status']=='ok':
+                        continue
+                    if key=='warranty' and item['unit']==norm[0]['unit']=='мес.' and Decimal(item['value'])<Decimal(norm[0]['value']) and 'не менее' in norm[0]['source']['quote'].lower():
+                        individual.update(status='mismatch',category='нарушение')
+                    individual['field']=f'{key}-{i}'
+                    checks.append(individual)
+    for key in ('delivery','payment','quantity','penalty','cap','fine','warranty','advance','vat'):
+        if not table[key] or not observed[key]:
+            continue
+        item=compare(key,observed[key],table[key],exact=True)
+        same=next((c for c in checks if c['field']==key and c['status']=='mismatch'),None)
+        if same and item['status']=='mismatch' and same['limits'][0]['value']==table[key][0]['value']:
+            same['spec_source']=table[key][0]['source']
+        elif item['status']!='ok' and not (key=='delivery' and item['status']=='unresolved' and
+                                          len(observed[key])==1 and 'допускается на' in observed[key][0]['source']['quote'].lower()):
+            item['field']='spec-'+key
+            checks.append(item)
+    return checks
+
+
+def display(entry):
+    if entry['unit']=='дата':
+        return '.'.join(reversed(entry['value'].split('-')))
+    return entry['value']+' '+entry['unit']
+
+
+def numeric_finding(row):
+    if row['status']=='ok' or len(row['observed'])!=1 or len(row['limits'])!=1:
+        return
+    a,b=row['observed'][0],row['limits'][0]
+    if row['status']=='unresolved' and row.get('reason')=='Нет однозначного оператора ограничения':
+        return
+    sources=[b['source']]
+    if 'spec_source' in row:
+        sources.append(row['spec_source'])
+    title=row['label']+(' · сверка со спецификацией' if row['field'].startswith('spec-') else '')
+    reason=row.get('reason','')
+    return dict(id=row['field'],title=title,category=row.get('category','нужны данные'),
+                explanation=f"В договоре — {display(a)}, в основании — {display(b)}. {reason}".strip(),
+                contract=a['source'],evidence=sources,
+                suggestion='Уточнить условие и согласовать единицы и порядок расчёта.' if reason else
+                           f"Привести условие «{row['label']}» в соответствие с основанием. Ориентир — {display(b)}.")
+
+
+def money(value):
+    return value.quantize(Decimal('0.01'),rounding=ROUND_HALF_UP)
+
+
+def notice(key,title,ref,explanation,evidence=(),category='нужны данные',suggestion=''):
+    return dict(id=key,title=title,category=category,contract=ref,evidence=list(evidence)[:8],
+                explanation=explanation,suggestion=suggestion or 'Сверить расчёт с первичными документами и исправить расхождение.')
+
+
+WRITTEN = re.compile(rf'(?P<n>{DIGITS})\s*(?:{CURRENCY}\s*\.?\s*)?\((?P<w>{WORD_AMOUNT})(?:\s+{CURRENCY})?(?:\s+(?P<coins>\d{{1,2}})\s+коп\w*)?\)')
+TAX = re.compile(rf'(в том числе|включая|плюс|сверх)\s+ндс\s*(?:по ставке\s*)?({DIGITS})\s*%\s*(?:в сумме|в размере|составляет|[-—–:=])?\s*({DIGITS})\s*({CURRENCY})')
+
+
+def arithmetic(contract,policy,spec):
+    contract_amounts = amounts(contract)
+    for p in contract['clauses']:
+        text=p['text'].lower().replace('ё','е')
+        for m in WRITTEN.finditer(text):
+            written=number(m['w'])+Decimal(m['coins'] or 0)/100
+            if number(m['n'])!=written:
+                yield notice('written-'+p['id'],'Цифры и запись прописью различаются',
+                             reference(contract,p,m.start()), f"Цифрами указано {m['n']}, прописью — {written}.")
+                break
+        for m in TAX.finditer(text):
+            entries=[a for a in contract_amounts['total'] if a['source']['clause_id']==p['id']]
+            if len(entries)!=1 or entries[0]['unit']!=currency(m[4]):
+                continue
+            base,rate=Decimal(entries[0]['value']),number(m[2])
+            tax=money(base*rate/(100+rate if m[1] in ('в том числе','включая') else 100))
+            if tax!=number(m[3]):
+                yield notice('vat-'+p['id'],'Расчёт НДС',reference(contract,p,m.start()),
+                             f'При сумме {base} и ставке {rate}% расчёт даёт {tax}. В тексте указано {m[3]}.')
+                break
+    yield from linked_payments(contract,policy,contract_amounts)
+    if spec:
+        if not contract_amounts['total']:
+            yield from additional_costs(contract,spec)
+        yield from spec_findings(contract,spec,contract_amounts['total'])
+    for norm in policy['clauses']:
+        text=norm['text'].lower()
+        if 'односторонн' not in text or not re.search(r'запрещ|не допуска|не вправе',text):
+            continue
+        for verb,key,topic in [('измен|менять|повыш','change','цен'),('расторг|отказ','termination','договор')]:
+            if not re.search(verb+'|расторжен' if key=='termination' else verb,text) or topic not in text:
+                continue
+            for clause in contract['clauses']:
+                c=clause['text'].lower()
+                if ('односторонн' in c and re.search(verb,c) and topic in c and
+                    re.search(r'вправе|может|допускается|имеет право',c) and
+                    not re.search(r'не (?:вправе|может|допускается|имеет права)|запрещ',c)):
+                    yield notice(key,LABELS[key],reference(contract,clause),
+                        'Договор даёт право на одностороннее действие, для которого в положении указан запрет.',
+                        [reference(policy,norm)],'нарушение','Исключить одностороннее действие и согласовать порядок изменения договора.')
+                    break
+
+
+def spec_findings(contract,spec,totals):
+    # A missing contract total is not an excuse to attach a random contract quote.
+    if len(totals)!=1:
+        return
+    anchor=totals[0]['source']
+    lines=[]
+    unit=None
+    header={}
+    valid=True
+    for p in spec['clauses']:
+        t=p['text'].lower().replace('ё','е')
+        cells=[c.strip() for c in re.split(r'[|;\t]',t)]
+        if len(cells)>=3 and re.search(r'количество|кол-во',t) and 'цен' in t:
+            header={field:i for i,c in enumerate(cells) for field,pattern in (
+                ('qty','количество|кол-во'),('price','цена'),('amount','сумма|стоимость')) if re.search(pattern,c)}
+            units={currency(m[0]) for m in re.finditer(CURRENCY,t)}
+            unit=next(iter(units)) if len(units)==1 else None
+            if re.search(r'скидк|наценк|ндс',t):
+                valid=False
+                header={}
+            continue
+        if re.search(r'^итого|^всего',t):
+            header={}
+            continue
+        line_unit=unit
+        if {'price','qty'}<=header.keys() and len(cells)>max(header.values()):
+            found={k:re.fullmatch(rf'({DIGITS})\s*(?:шт\.?|{CURRENCY}\.?)?',cells[i]) for k,i in header.items()}
+            if not all(found.values()):
+                valid=False
+                continue
+            qty,price=number(found['qty'][1]),number(found['price'][1])
+            stated=number(found['amount'][1]) if 'amount' in found else None
+        else:
+            m=re.search(rf'количество\s*[:—-]?\s*({DIGITS})\s*(?:шт|ед).{{0,42}}?цен[аы](?: за единицу)?\s*[:—-]?\s*({DIGITS})\s*({CURRENCY})',t)
+            if not m:
+                if 'скидк' in t or 'ндс' in t or 'доставк' in t:
+                    valid=False
+                continue
+            qty,price,line_unit=number(m[1]),number(m[2]),currency(m[3])
+            stated=None
+        calc=money(qty*price)
+        source=reference(spec,p)
+        lines.append((calc,line_unit,source))
+        if stated is not None and calc!=stated:
+            valid=False
+            yield notice('spec-row-'+p['id'],'Ошибка в строке спецификации',anchor,
+                         f'{qty} × {price} = {calc}. В строке указано {stated}.',[source])
+    total=amounts(spec)['total']
+    if valid and lines and len(total)==1 and {u for _,u,_ in lines}=={total[0]['unit']}:
+        target=sum(n for n,_,_ in lines)
+        if target!=Decimal(total[0]['value']):
+            yield notice('spec-sum','Итог спецификации не сходится',anchor,
+                         f"По {len(lines)} строкам получается {target}. В итоговой строке — {total[0]['value']}.",
+                         [total[0]['source'],*(s for _,_,s in lines)])
+
+
+def linked_payments(contract,policy,observed):
+    limits=amounts(policy)['advance']
+    if not observed['security'] or len(limits)!=1 or len(observed['advance'])>1:
+        return
+    limit=limits[0]
+    for security in observed['security']:
+        quote=security['source']['quote'].lower().replace('ё','е')
+        if not (re.search(r'до (?:начала )?(?:отгрузки|поставки|передачи|отправки)',quote)
+                and re.search(r'засчитыва|зачет|в счет оплаты',quote)):
+            continue
+        paid=Decimal(security['value'])+sum(Decimal(p['value']) for p in observed['advance'])
+        if paid>Decimal(limit['value']):
+            yield notice('prepayment-'+security['source']['clause_id'],'Платёж до поставки засчитывается в цену',
+                         security['source'],f"Если включить этот платёж в аванс, получится {paid}% при лимите {limit['value']}%. "
+                         "Нужно уточнить назначение платежа и проверить отдельное согласование.",[limit['source']],
+                         'на согласование','Определить цель, порядок возврата и зачёта платежа. Подтвердить допустимый размер предоплаты.')
+            return
+
+
+def additional_costs(contract,spec):
+    totals=amounts(spec)['total']
+    if len(totals)!=1:
+        return
+    total=totals[0]
+    for p in contract['clauses']:
+        t=p['text'].lower()
+        if 'обязател' not in t or not re.search(r'отдельн|сверх|дополнительн',t):
+            continue
+        charge = re.search(rf'({DIGITS})\s*({CURRENCY})',t)
+        if charge and currency(charge[2])==total['unit'] and number(charge[1])!=Decimal(total['value']):
+            combined=number(charge[1])+Decimal(total['value'])
+            yield notice('extra-cost-'+p['id'],'Дополнительная стоимость работ',
+                         reference(contract,p,charge.start()),
+                         f"Если обязательные работы за {charge[1]} оплачиваются сверх спецификации, общая сумма составит {combined} {total['unit']}. Проверьте состав цены.",
+                         [total['source']],suggestion='Указать в спецификации, какие работы включены в итоговую сумму.')

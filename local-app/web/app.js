@@ -313,7 +313,7 @@ async function loadLogs(){
  $('logs').replaceChildren();
  if(!logs.length)$('logs').append(el('p','Шаги пока не записаны.'));
  const supplier=logs.findLast(step=>step.tool==='lookup_supplier'&&step.result?.status)?.result;
- const supplierLabels={found:'найден в справочнике',missing:'запись не найдена',invalid:'не прошёл проверку',unresolved:'требуется уточнение'};
+ const supplierLabels={mismatch:'расхождение в реквизитах',found:'найден в справочнике',missing:'запись не найдена',invalid:'не прошёл проверку',unresolved:'требуется уточнение'};
  $('supplier-status').textContent='ИНН '+(supplier?.inn||'')+' · '+(supplierLabels[supplier?.status]||'нет результата проверки');
  for(const step of logs){
   const card=el('details',undefined,'review-log');
