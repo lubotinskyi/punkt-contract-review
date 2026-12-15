@@ -11,9 +11,48 @@ async function loadDocuments(){documents=await api('/api/documents');for(const [
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('active',x===b));document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('hidden',x.id!==b.dataset.tab));if(b.dataset.tab==='history')loadTasks().catch(e=>notify(e.message));});
 $('models').onclick=handle(async()=>{await bootstrap();setOptions($('model'),await api('/api/models'));notify('Каталог получен. Фактический доступ проверяется при запросе к модели.');});
 const documentFields = {contract:'contract_id', template:'template_id', policy:'policy_id', specification:'specification_id', suppliers:'supplier_id'};
-function syncRows(){for(const b of document.querySelectorAll('.pick')){const select=$(documentFields[b.dataset.role]);const row=b.closest('.doc-row');row.querySelector('.file-name').textContent=select.value?select.selectedOptions[0].textContent:'Файл не выбран';b.textContent=select.value?'Заменить':'Добавить';b.setAttribute('aria-label',b.textContent+': '+row.querySelector('label').textContent);select.hidden=select.options.length<2;select.required=false;select.onchange=syncRows;}}
+function sourceName(c){
+ const pages=c.page?'стр. '+c.page+(c.page_end?'–'+c.page_end:''):'';
+ return [paragraphName(c.text),pages,c.location].filter(Boolean).join(' · ');
+}
+async function previewDocument(id){
+ const doc=await api('/api/documents/'+id);
+ $('preview-title').textContent=doc.name;
+ $('preview-info').textContent='Фрагментов — '+doc.clauses.length+' · Символов — '+doc.text.length;
+ $('preview-warnings').replaceChildren(...(doc.warnings||[]).map(w=>el('p',w)));
+ const area=$('preview-text');
+ area.replaceChildren();
+ let section;
+ for(const c of doc.clauses){
+  if(c.section && c.section!==section && c.section!==c.text)area.append(el('h3',c.section));
+  section=c.section;
+  area.append(el('small',sourceName(c)),el(c.text===section?'h3':'p',c.text));
+ }
+ $('doc-preview').showModal();
+ area.scrollTop=0;
+}
+function syncRows(){for(const b of document.querySelectorAll('.pick')){const select=$(documentFields[b.dataset.role]);const row=b.closest('.doc-row');row.querySelector('.file-name').textContent=select.value?select.selectedOptions[0].textContent:'Файл не выбран';b.textContent=select.value?'Заменить':'Добавить';b.setAttribute('aria-label',b.textContent+': '+row.querySelector('label').textContent);select.hidden=select.options.length<2;select.required=false;select.onchange=syncRows;
+ const doc=documents.find(d=>d.id===select.value);
+ let link=row.querySelector('.preview-link');
+ if(!link){
+  link=el('button',undefined,'preview-link');
+  link.type='button';
+  select.after(link);
+  link.onclick=handle(()=>previewDocument(select.value));
+ }
+ link.hidden=!doc;
+ link.textContent='Просмотреть текст'+(doc?.warnings?.length?' · предупреждений '+doc.warnings.length:'');
+ link.classList.toggle('has-warning',!!doc?.warnings?.length);
+ link.setAttribute('aria-label',link.textContent+' — '+row.querySelector('label').textContent);
+}}
  let pickingRole;for(const b of document.querySelectorAll('.pick'))b.onclick=()=>{pickingRole=b.dataset.role;$('file').value='';$('file').click();};
- $('file').onchange=handle(async()=>{const file=$('file').files[0],role=pickingRole;if(!file)return;const data=new FormData();data.append('file',file);data.append('role',role);const added=await api('/api/documents',{method:'POST',body:data});await loadDocuments();$(documentFields[role]).value=added.id;syncRows();notify('Документ добавлен.');});
+ $('file').onchange=handle(async()=>{const file=$('file').files[0],role=pickingRole;if(!file)return;const data=new FormData();data.append('file',file);data.append('role',role);notify('Читаем документ. Распознавание сканов может занять несколько минут.');
+const submit=$('reviewform').querySelector('[type=submit]');
+const controls=[submit,...document.querySelectorAll('.pick')];
+controls.forEach(b=>b.disabled=true);
+try{
+const added=await api('/api/documents',{method:'POST',body:data});await loadDocuments();$(documentFields[role]).value=added.id;syncRows();notify(added.warnings?.length?'Документ добавлен. Откройте «Просмотреть текст» и сверьте предупреждения.':'Документ добавлен.');
+}finally{controls.forEach(b=>b.disabled=false);}});
 $('reviewform').onsubmit=handle(async e=>{e.preventDefault();for(const role of ['contract','template','policy'])if(!$(documentFields[role]).value){const b=document.querySelector('.pick[data-role='+role+']');b.focus();throw Error('Добавьте документ: '+b.closest('.doc-row').querySelector('label').textContent);}const body={};for(const id of ['title','mode','model','contract_id','template_id','policy_id','specification_id','supplier_id'])body[id]=$(id).value||null;body.model=$('model').value;body.max_steps=+$('max_steps').value;body.max_tokens=+$('max_tokens').value;if(body.mode==='gigachat'&&!body.model)throw new Error('Обновите каталог GigaChat и выберите модель');const submit=$('reviewform').querySelector('[type=submit]');if(submit.disabled)return;submit.disabled=true;
  const feedback=$('submit-progress');
  feedback.textContent='Запускаем проверку…';
@@ -98,7 +137,7 @@ function renderReviewOverview(findings){
   row.id='clause-'+clause.id;
   row.classList.toggle('selected',row.id===selected);
   if(status)row.dataset.tone=tones[status];
-  const label=paragraphName(clause.text)+(clause.page?' · стр. '+clause.page:'');
+  const label=sourceName(clause);
   const head=el(finding?'button':'b',label,finding?'clause-jump':undefined);
   if(status)head.append(el('span',status,'review-chip'));
   if(finding){head.onclick=()=>jumpToFinding(finding.id);row.onclick=e=>{if(!e.target.closest('button')&&!getSelection().toString())jumpToFinding(finding.id);};}
@@ -189,8 +228,9 @@ function renderTask(){
  $('reviewerror').textContent=current.error||'';$('resume').hidden=current.status!=='interrupted';
  const result=current.result;
  $('summary').textContent=result?.summary||'Здесь появится результат после завершения проверки.';
- $('limitations').replaceChildren(...(result?.limitations||[]).map(text=>el('p',text,'limitation')));
- $('limits-title').textContent='Ограничения проверки ('+(result?.limitations?.length||0)+')';
+ const limits=[...(result?.limitations||[]),...Object.values(taskDocs).flatMap(d=>(d.warnings||[]).map(w=>d.name+' — '+w))];
+ $('limitations').replaceChildren(...limits.map(text=>el('p',text,'limitation')));
+ $('limits-title').textContent='Ограничения проверки ('+limits.length+')';
  renderRules(result?.rule_checks||[]);
  $('findings').replaceChildren();for(const f of result?.findings||[])renderFinding(f);
  $('lawyer_note').value=current.lawyer_note||'';for(const id of ['save','approve','addfinding'])$(id).disabled=current.status!=='completed';
@@ -201,7 +241,7 @@ function approvalUI(){for(const [id,format] of [['docx','docx'],['json','json']]
 function highlight(id){document.querySelectorAll('.clause').forEach(p=>p.classList.toggle('selected',p.id==='clause-'+id));const n=$('clause-'+id);if(n){n.tabIndex=-1;n.focus({preventScroll:true});n.scrollIntoView({block:'center',behavior:reviewMotion()});}}
 function editField(box,label,value,update,multiline=false){const wrap=el('label',label);const input=el(multiline?'textarea':'input');input.value=value;if(multiline)input.rows=3;input.oninput=()=>{update(input.value);markDirty();};wrap.append(input);box.append(wrap);return input;}
 function paragraphName(text){const n=(text||'').match(/^\s*(?:(?:§|п(?:ункт)?\.?)\s*)?(\d+(?:\.\d+)*)(?:[.)]|\s+(?=\S))/i);return n?'§ '+n[1]:'Фрагмент';}
-function refName(ref){const clause=taskDocs[ref.document_id]?.clauses.find(p=>p.id===ref.clause_id);return [paragraphName(clause?.text),clause?.page && 'стр. '+clause.page,clause?.location].filter(Boolean).join(' · ');}
+function refName(ref){const clause=taskDocs[ref.document_id]?.clauses.find(p=>p.id===ref.clause_id);return clause?sourceName(clause):'Фрагмент';}
 function renderFinding(f){
  const box=el('article',undefined,'finding');
  box.dataset.finding=f.id;

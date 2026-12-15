@@ -325,7 +325,7 @@ def test_gigachat_finish_and_human_gate(tmp_path, monkeypatch):
 def test_pdf_prefixed_clauses(monkeypatch):
     from contextlib import nullcontext
     from types import SimpleNamespace
-    import app.documents as docs
+    import app.pdf_reader as docs
     page = SimpleNamespace(extract_text=lambda: 'Пункт 3.2. Товар передаётся\nчерез 30 дней.\nп. 4.1. Оплата\nпосле приёмки.')
     monkeypatch.setattr(docs.pdfplumber, 'open', lambda _: nullcontext(SimpleNamespace(pages=[page])))
     parsed = parse_document('wrapped.pdf', b'pdf', 'contract')

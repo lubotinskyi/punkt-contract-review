@@ -8,6 +8,7 @@ from pathlib import Path
 from fastapi import FastAPI, Request, UploadFile, File, Form, HTTPException
 from fastapi.responses import FileResponse, JSONResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 from docx import Document
 from .storage import Store
 from .giga import GigaChat
@@ -52,7 +53,7 @@ def create_app(data_dir=None,oauth_client=None):
     def models():return oauth.models()
 
     @app.get('/api/documents')
-    def documents():return [{'id':d['id'],'name':d['name'],'role':d['role'],'sha256':d['sha256'],'count':len(d['clauses'])} for d in store.documents()]
+    def documents():return [{'id':d['id'],'name':d['name'],'role':d['role'],'sha256':d['sha256'],'count':len(d['clauses']),'warnings':d.get('warnings',[])} for d in store.documents()]
 
     @app.get('/api/documents/{id}')
     def document(id:str):return store.document(id)
@@ -60,7 +61,7 @@ def create_app(data_dir=None,oauth_client=None):
     @app.post('/api/documents')
     async def upload(file:UploadFile=File(...),role:str=Form(...)):
         data=await file.read(8*1024*1024+1)
-        try:d=parse_document(file.filename or 'document.txt',data,role)
+        try:d=await run_in_threadpool(parse_document,file.filename or 'document.txt',data,role)
         except (UnicodeError,KeyError):raise ValueError('Не удалось прочитать файл. Проверьте формат и кодировку UTF-8.')
         return store.put_document(d)
 
@@ -157,7 +158,7 @@ def create_app(data_dir=None,oauth_client=None):
             number = re.match(r'^\s*(\d+(?:\.\d+)*)[.)]\s', clause.get('text', ''))
             parts = [document['name'], '§ '+number[1] if number else ref['clause_id']]
             if clause.get('page'):
-                parts.append(f"стр. {clause['page']}")
+                parts.append(f"стр. {clause['page']}" + (f"–{clause['page_end']}" if clause.get('page_end') else ''))
             if clause.get('location'):
                 parts.append(clause['location'])
             return ', '.join(parts)

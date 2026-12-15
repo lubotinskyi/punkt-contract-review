@@ -15,6 +15,17 @@ const path=require('path');
  const sample=(await examples.json()).selected;
  await page.reload();
  await page.waitForFunction(()=>Boolean(document.querySelector('#contract_id').value));
+ for(const width of [1440,390]){
+  await page.setViewportSize({width,height:900});
+  const preview=page.locator('.doc-row').filter({has:page.locator('#contract_id')}).locator('.preview-link');
+  await preview.click();
+  await page.locator('#doc-preview[open]').waitFor();
+  assert.match(await page.locator('#preview-text').innerText(),/Срок поставки/);
+  assert.ok(await page.locator('#preview-text').evaluate(n=>n.scrollWidth<=n.clientWidth+1));
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#doc-preview').isVisible(),false);
+ }
+ await page.setViewportSize({width:1440,height:1000});
  await page.selectOption('#mode','demo');
  await page.selectOption('#specification_id',sample.specification);
  await page.selectOption('#supplier_id',sample.suppliers);

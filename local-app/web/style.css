@@ -187,3 +187,18 @@ body,button,.button,input,select,textarea,.folio-brand,.folio-nav nav,.folio-bot
 
 #review .matrix-discrepancies{margin:12px 0 0;padding:8px 12px;background:#fae7e7;color:#862a32;border-radius:10px}
 #review .matrix-discrepancies .source-link{color:inherit}
+
+.doc-row .preview-link{display:block;color:#185d42;background:transparent;border:0;padding:5px 0;margin-top:3px;font:inherit;font-size:.88rem;text-decoration:underline;text-underline-offset:3px;text-align:left;min-height:0}
+.doc-row .preview-link[hidden]{display:none}
+.doc-row .has-warning{color:#8b480d}
+#doc-preview{width:min(780px,94vw);max-height:90dvh;box-sizing:border-box;padding:clamp(16px,3vw,32px);border:1px solid #ccd9cb;border-radius:20px;background:#fffef9;color:#132f22;overflow-wrap:anywhere}
+#doc-preview[open]{display:flex;flex-direction:column;gap:12px}
+#doc-preview::backdrop{background:#10281e88}
+#doc-preview header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;position:static;padding:0;background:transparent}
+#doc-preview h2{font-size:1.35rem;line-height:1.2;flex:1;min-width:140px;margin:0}
+#preview-info,#preview-warnings p{font-size:.92rem;margin:0}
+#preview-warnings:not(:empty){padding:12px;background:#fff2da;color:#724513;border-radius:10px;overflow:auto;max-height:18dvh;flex-shrink:0}
+#preview-text{overflow:auto;border-top:1px solid #ccd9cb;padding:14px 10px 0 0;min-height:100px}
+#preview-text small{color:#266548;font-weight:600}
+#preview-text p{white-space:pre-wrap;font:1.1rem/1.55 Georgia,serif;margin:4px 0 20px}
+#preview-text h3{font-size:1.25rem}

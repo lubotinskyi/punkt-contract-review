@@ -1,21 +1,17 @@
 import hashlib
-import io
 import json
 import re
 import uuid
-import zipfile
 import os
 import threading
 from functools import lru_cache
 from datetime import datetime
 from pathlib import Path
 from decimal import Decimal, InvalidOperation
-from docx import Document
-import pdfplumber
+from .pdf_reader import read_pdf, SECTION
+from .word_reader import read_word
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
-
-NUMBERED_CLAUSE = re.compile(r'^(?:п(?:ункт)?\.?\s*)?\d+(?:\.\d+)*[.)]\s+', re.I)
 
 ROLES={'contract','template','policy','specification','suppliers'}
 SEMANTIC_MODEL=os.environ.get('CONTRACT_SEMANTIC_MODEL','')
@@ -35,55 +31,32 @@ def parse_document(name, data, role):
     if role not in ROLES: raise ValueError('Неизвестный тип документа')
     if len(data)>8*1024*1024: raise ValueError('Файл больше 8 МБ')
     suffix=Path(name).suffix.lower()
-    blocks=[]
-    locations={}
+    warnings = []
     if suffix in {'.txt','.md','.json','.csv'}:
-        text=data.decode('utf-8-sig')
-        blocks=[(p.strip(),None) for p in text.splitlines() if p.strip()]
-    elif suffix=='.docx':
-        with zipfile.ZipFile(io.BytesIO(data)) as z:
-            if sum(i.file_size for i in z.infolist())>24*1024*1024: raise ValueError('Слишком большой распакованный DOCX')
-        d=Document(io.BytesIO(data))
-        table_number = 0
-        for block in d.iter_inner_content():
-            if hasattr(block,'rows'):
-                table_number += 1
-                for row_number, row in enumerate(block.rows, 1):
-                    cells = [cell.text.strip() for cell in {id(cell._tc): cell for cell in row.cells}.values()]
-                    if any(cells):
-                        locations[len(blocks)] = f'табл. {table_number}, строка {row_number}'
-                        blocks.append((' | '.join(cells), None))
-            elif block.text.strip(): blocks.append((block.text.strip(),None))
-    elif suffix=='.pdf':
-        with pdfplumber.open(io.BytesIO(data)) as p:
-            if len(p.pages)>40: raise ValueError('Лимит прототипа: 40 страниц PDF')
-            for i,page in enumerate(p.pages,1):
-                text=page.extract_text() or ''
-                if not text.strip(): raise ValueError(f'Страница {i} без текстового слоя. Нужен OCR или текстовый документ.')
-                paragraph = ''
-                for raw in text.splitlines():
-                    line = raw.strip()
-                    if not line:
-                        continue
-                    # Join wrapped numbered clauses within a page; retain standalone headings and rows.
-                    continuation = (NUMBERED_CLAUSE.match(paragraph)
-                                    and not NUMBERED_CLAUSE.match(line)
-                                    and not paragraph.endswith(('.', '!', '?', ';'))
-                                    and len(paragraph) + len(line) < 3900)
-                    if continuation:
-                        paragraph += ' ' + line
-                    else:
-                        if paragraph:
-                            blocks.append((paragraph, i))
-                        paragraph = line
-                if paragraph:
-                    blocks.append((paragraph, i))
-    else: raise ValueError('Поддерживаются DOCX, текстовый PDF, TXT, MD, CSV и JSON')
-    if not blocks or sum(len(t) for t,_ in blocks)>120000 or len(blocks)>400:
-        raise ValueError('Документ пустой или превышает лимит 120 000 символов / 400 фрагментов')
-    document_id=uuid.uuid4().hex
-    clauses=[{'id':f'p{i}','text':text,'page':page, 'location':locations.get(i-1)} for i,(text,page) in enumerate(blocks,1)]
-    return {'id':document_id,'name':Path(name).name,'role':role,'sha256':hashlib.sha256(data).hexdigest(),'clauses':clauses,'text':'\n'.join(t for t,_ in blocks),'format':suffix}
+        blocks = [(line.strip(), None, None, None) for line in data.decode('utf-8-sig').splitlines() if line.strip()]
+    elif suffix == '.docx':
+        blocks = read_word(data, warnings)
+    elif suffix == '.pdf':
+        blocks = read_pdf(data, warnings)
+    else:
+        raise ValueError('Поддерживаются DOCX, PDF, TXT, MD, CSV и JSON')
+    if not blocks:
+        raise ValueError('Не найден текст документа. Для скана загрузите PDF.')
+    if sum(len(b[0]) for b in blocks)>120000 or len(blocks)>400:
+        raise ValueError('Превышен лимит 120 000 символов / 400 фрагментов')
+    clauses = []
+    section = None
+    for i, (text, page, location, end) in enumerate(blocks,1):
+        if SECTION.match(text) and len(text)<160 and not (location or '').startswith('табл.'):
+            section = text
+        clause = {'id':f'p{i}', 'text':text, 'page':page, 'location':location or None}
+        if section:
+            clause['section'] = section
+        if end != page:
+            clause['page_end'] = end
+        clauses.append(clause)
+    return {'id':uuid.uuid4().hex,'name':Path(name).name,'role':role,'sha256':hashlib.sha256(data).hexdigest(),
+            'clauses':clauses,'text':'\n'.join(c['text'] for c in clauses),'format':suffix,'warnings':warnings}
 
 def normalized(s):
     return re.sub(r'\s+',' ',s).strip()
