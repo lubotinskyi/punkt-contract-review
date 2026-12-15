@@ -59,7 +59,8 @@ class GigaChat:
                             headers={"Authorization": "Bearer " + self.token()}, **kwargs)
 
     def models(self):
-        return [{"id": m["id"], "name": m["id"]} for m in self.api("GET", "models")["data"] if "embedding" not in m["id"].lower()]
+        models = [{"id": m["id"], "name": m["id"]} for m in self.api("GET", "models")["data"] if "embedding" not in m["id"].lower()]
+        return sorted(models, key=lambda model: (model["id"] != "GigaChat-3-Ultra", model["id"]))
 
     def response(self, model, history, tools, instructions, budget):
         messages = [{"role": "system", "content": instructions}]

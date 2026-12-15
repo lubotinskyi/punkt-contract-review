@@ -45,8 +45,13 @@ def evaluate(mode='demo',model='',split='test', case_ids=(), report_dir=None):
     (dataset/'labels.json').write_text(json.dumps(cases,ensure_ascii=False,indent=2),encoding='utf-8')
     reports=Path(report_dir) if report_dir else ROOT/'reports';reports.mkdir(parents=True,exist_ok=True)
     results=[]
-    # Live credentials are read only for an explicitly selected GigaChat evaluation.
-    auth=GigaChat(os.environ.get('CONTRACT_DATA_DIR', ROOT/'data')) if mode=='gigachat' else None
+    if mode not in ('demo', 'gigachat'):
+        raise ValueError('Выберите demo или gigachat')
+    auth = None
+    if mode == 'gigachat':
+        auth = GigaChat(os.environ.get('CONTRACT_DATA_DIR', ROOT/'data'))
+    if auth and not auth.configured():
+        raise ValueError(f'Ключ для {mode} не настроен')
     with tempfile.TemporaryDirectory(prefix='review-eval-') as tmp:
         store=Store(tmp);ids={}
         for e in json.loads((ROOT/'examples/manifest.json').read_text(encoding='utf-8')):
@@ -57,7 +62,7 @@ def evaluate(mode='demo',model='',split='test', case_ids=(), report_dir=None):
             raise ValueError('Указан неизвестный кейс для выбранного набора')
         for case in selected:
             d=store.put_document(parse_document(case['id']+'.txt',case['text'].encode(),'contract'))
-            request={'title':case['id'],'contract_id':d['id'],'template_id':ids['template'],'policy_id':ids['policy'],'specification_id':ids['specification'],'supplier_id':ids['suppliers'],'mode':mode,'model':model,'max_steps':18,'max_tokens':DEFAULT_REVIEW_TOKENS if mode=='gigachat' else 65000}
+            request={'title':case['id'],'contract_id':d['id'],'template_id':ids['template'],'policy_id':ids['policy'],'specification_id':ids['specification'],'supplier_id':ids['suppliers'],'mode':mode,'model':model,'max_steps':18,'max_tokens':DEFAULT_REVIEW_TOKENS if auth else 65000}
             t=store.create(request);run_review(store,auth,t['id']);t=store.task(t['id'])
             observed={}
             for f in ((t.get('result') or {}).get('findings',[]) if t['status']=='completed' else []):

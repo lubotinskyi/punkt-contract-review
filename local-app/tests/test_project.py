@@ -2,18 +2,13 @@ import io
 import json
 import time
 from pathlib import Path
-from urllib.parse import urlparse,parse_qs
 import httpx
-import jwt
 import pytest
-from cryptography.hazmat.primitives.asymmetric import rsa
-from jwt.algorithms import RSAAlgorithm
 from fastapi.testclient import TestClient
 from docx import Document
 from app.storage import Store
-from app.documents import parse_document, numeric_checks, lookup_supplier, inn_valid, validate_result, search
+from app.documents import parse_document, numeric_checks, lookup_supplier, inn_valid, validate_result, search, delivery_deadline_conflicts
 from app.models import ReviewResult
-from app.oauth import OAuth, AUTH
 from app.agent import Toolkit, demo_result, run_review
 from app.main import create_app
 
@@ -36,6 +31,23 @@ def test_numeric_and_categories(setup):
     assert all(checks[k]['status']=='mismatch' for k in ['delivery','payment','advance','warranty','total'])
     assert checks['advance']['category']=='на согласование'
     assert checks['total']['observed'][0]['value']=='500000'
+
+
+@pytest.mark.parametrize('text', [
+    '1. Срок поставки: 30 календарных дней с даты подписания договора.\n'
+    '2. Срок поставки: 45 календарных дней с даты подписания договора.',
+    '1. Срок поставки — до 15.12.2026.\n2. Поставка должна быть завершена не позднее 01.12.2026.',
+])
+def test_different_delivery_deadlines_are_shown_to_lawyer(setup, text):
+    store, request, _ = setup
+    contract = store.put_document(parse_document('conflicting-dates.txt', text.encode(), 'contract'))
+    kit = Toolkit(store, dict(request, contract_id=contract['id']))
+    assert len(delivery_deadline_conflicts(kit.contract)) == 1
+    finding = next(f for f in demo_result(kit).findings if f.id.startswith('delivery-conflict-'))
+    assert finding.category == 'на согласование'
+    assert finding.contract.clause_id != finding.evidence[0].clause_id
+    assert finding.evidence[0].document_id == contract['id']
+    assert validate_result(demo_result(kit), kit.docs, kit.contract)['valid']
 
 @pytest.mark.parametrize('text', ['Срок поставки: 30 рабочих дней.','Срок поставки: 30 дней.','Срок поставки согласуется отдельно.','Срок поставки: 10 календарных дней.\nСрок поставки: 60 календарных дней.'])
 def test_uncertain_dates_not_claimed(text,setup):
@@ -101,41 +113,6 @@ def test_search_returns_verifiable_source(setup):
     assert results and 'Предоплата' in results[0]['text']
     assert results[0]['document_id']==kit.policy['id']
 
-def oauth_fake(tmp_path):
-    key=rsa.generate_private_key(public_exponent=65537,key_size=2048)
-    jwk=json.loads(RSAAlgorithm.to_jwk(key.public_key()));jwk['kid']='test-key'
-    state={}
-    def handler(request):
-        if request.url.path.endswith('jwks.json'):return httpx.Response(200,json={'keys':[jwk]})
-        if request.url.path.endswith('/token'):
-            claims={'iss':AUTH,'aud':state['client_id'],'sub':'user-one','email':'test@example.invalid','nonce':state['nonce'],'exp':int(time.time())+300,'iat':int(time.time())}
-            return httpx.Response(200,json={'access_token':'access-test','refresh_token':'refresh-test','id_token':jwt.encode(claims,key,algorithm='RS256',headers={'kid':'test-key'}),'scope':'openid chatgpt.tokens.use.direct','expires_in':3600})
-        return httpx.Response(404)
-    auth=OAuth(tmp_path,client=httpx.Client(transport=httpx.MockTransport(handler)))
-    return auth,state
-
-def test_oauth_pkce_nonce_and_protected_storage(tmp_path):
-    auth,state=oauth_fake(tmp_path)
-    params=parse_qs(urlparse(auth.begin()).query)
-    assert params['client_id']==['dynamic_agent_client'] and params['code_challenge_method']==['S256']
-    state.update(client_id='oaiapp_test',nonce=params['nonce'][0])
-    auth.finish({'state':params['state'][0],'code':'code-test','client_id':'oaiapp_test'})
-    assert auth.token()=='access-test'
-    assert OAuth(tmp_path).status()['connected']
-    with pytest.raises(ValueError):auth.finish({'state':params['state'][0],'code':'code-test'})
-    if __import__('os').name=='nt':assert b'access-test' not in auth.file.read_bytes()
-
-def test_oauth_wrong_nonce_rejected(tmp_path):
-    auth,state=oauth_fake(tmp_path);p=parse_qs(urlparse(auth.begin()).query)
-    state.update(client_id='oaiapp_test',nonce='wrong')
-    with pytest.raises(ValueError):auth.finish({'state':p['state'][0],'code':'test','client_id':'oaiapp_test'})
-    assert not auth.status()['connected']
-
-def test_inference_requires_terminal_event(tmp_path):
-    auth=OAuth(tmp_path,client=httpx.Client(transport=httpx.MockTransport(lambda r:httpx.Response(200,text='data: {"type":"response.output_text.delta","delta":"x"}\n\n'))))
-    auth.token=lambda:'test'
-    with pytest.raises(ValueError,match='response.completed'):auth.response('model',[],[],'test')
-
 def test_http_csrf_approval_and_export(tmp_path):
     app=create_app(tmp_path);client=TestClient(app)
     assert client.post('/api/examples').status_code==403
@@ -153,24 +130,24 @@ def test_http_csrf_approval_and_export(tmp_path):
     assert client.get('/',headers={'Host':'evil.test'}).status_code==400
 
 def test_agent_actual_tool_loop_and_rejection(setup):
-    store,r,kit=setup;r['mode']='oauth';r['model']='test-model'
+    store,r,kit=setup;r['mode']='gigachat';r['model']='test-model'
     result=demo_result(kit).model_dump()
     class Fake:
         count=0
-        def response(self,model,history,tools,instructions):
+        def response(self,model,history,tools,instructions,budget):
             self.count+=1
-            if self.count==1: calls=[('check_numbers',{}),('lookup_supplier',{})]
+            if self.count==1: calls=[('search_policy',{'query':'срок поставки'})]
             else:calls=[('finish_review',{'result':result})]
             return {'output':[{'type':'function_call','name':name,'call_id':str(self.count)+str(i),'arguments':json.dumps(args)} for i,(name,args) in enumerate(calls)],'usage':{'total_tokens':30}}
     t=store.create(r);run_review(store,Fake(),t['id']);saved=store.task(t['id'])
     assert saved['status']=='completed' and saved['steps']==2 and saved['tokens']==60
 
-def test_agent_budget_stop_and_no_result(setup):
-    store,r,kit=setup;r.update(mode='oauth',model='fake',max_steps=2)
+def test_agent_step_limit_keeps_local_result(setup):
+    store,r,kit=setup;r.update(mode='gigachat',model='fake',max_steps=2)
     class Fake:
         def response(self,*args):return {'output':[],'usage':{'total_tokens':10}}
     t=store.create(r);run_review(store,Fake(),t['id']);saved=store.task(t['id'])
-    assert saved['status']=='interrupted' and saved['result'] is None
+    assert saved['status']=='interrupted' and saved['result']['findings']
 
 def test_interrupted_gigachat_keeps_manual_draft(tmp_path):
     app = create_app(tmp_path)
@@ -297,41 +274,37 @@ def test_merged_docx_cells_are_one_column():
     document.save(stream)
     assert parse_document('merged.docx', stream.getvalue(), 'contract')['text'] == 'Итого | 400000'
 
-def test_gigachat_tools_correction_and_human_gate(tmp_path, monkeypatch):
+def test_gigachat_finish_and_human_gate(tmp_path, monkeypatch):
     from app.documents import citation
     from app.rule_checks import policy_rules
 
     app = create_app(tmp_path)
     store = app.state.store
     request = fixture_docs(store)
-    request.update(mode='gigachat', model='test')
+    request.update(mode='gigachat', model='test-model')
     kit = Toolkit(store, request)
     result = demo_result(kit).model_dump()
     result['rule_checks'] = [dict(row.model_dump(), status='соответствует',
         evidence=citation(kit.contract, kit.contract['clauses'][1])) for row in policy_rules(kit).values()]
     result['rule_checks'] = [{'id': row['id'], 'status': row['status'], 'clause_id': row['evidence']['clause_id'],
                               'explanation': 'Проверено по пункту договора.'} for row in result['rule_checks']]
-    sequence = iter([('finish_review', {'result': result}), ('check_numbers', {}),
-                     ('lookup_supplier', {}), ('validate_findings', {'result': {}}),
-                     ('validate_findings', {'result': result}), ('finish_review', {})])
-    feedback = []
+    calls = []
 
-    def api(method, path, json):
-        name, arguments = next(sequence)
-        previous = json['messages'][-1]
-        if previous['role'] == 'function':
-            feedback.append(__import__('json').loads(previous['content']))
-            assert json['messages'][-2]['functions_state_id'] == 'state'
-        return {'choices': [{'message': {'functions_state_id': 'state',
-            'function_call': {'name': name, 'arguments': arguments}}}], 'usage': {'total_tokens': 80}}
+    def api(method, path, **kwargs):
+        payload=kwargs['json']
+        calls.append(payload)
+        assert payload['model'] == 'test-model'
+        return {'choices': [{'message': {'function_call': {
+            'name': 'finish_review', 'arguments': {'result': result}}}}], 'usage': {'total_tokens': 80}}
 
     monkeypatch.setattr(app.state.oauth, 'api', api)
     task = store.create(request)
     run_review(store, app.state.oauth, task['id'])
     saved = store.task(task['id'])
     assert saved['status'] == 'completed', saved['error']
-    assert saved['steps'] == 6 and saved['tokens'] == 480
-    assert feedback[0]['valid'] is False and feedback[3]['valid'] is False and feedback[4]['valid']
+    assert saved['steps'] == 1 and saved['tokens'] == 80
+    assert len(calls) == 1
+    assert not {'check_numbers', 'lookup_supplier', 'validate_findings'} & {tool['name'] for tool in calls[0]['functions']}
     client = TestClient(app)
     headers = {'X-CSRF-Token': client.get('/api/bootstrap').json()['csrf']}
     path = '/api/tasks/' + task['id']
@@ -388,6 +361,69 @@ def test_gigachat_escalation_preserves_verifiable_findings(setup, reason):
     missing = [f for f in result.findings if f.category == 'нужны данные']
     assert missing and all(f.evidence[0].document_id == kit.policy['id'] for f in missing)
     assert all('навигации' in f.explanation for f in missing)
+
+
+def test_gigachat_precomputes_local_checks_and_finishes_in_one_model_call(setup):
+    store, request, kit = setup
+    request.update(mode='gigachat', model='test-model')
+    result = demo_result(kit).model_dump()
+    calls = []
+
+    class Client:
+        def response(self, model, history, tools, instructions, budget):
+            calls.append((history, {tool['name'] for tool in tools}))
+            return {'usage': {'total_tokens': 100}, 'output': [{'type': 'function_call',
+                'name': 'finish_review', 'call_id': 'finish-1',
+                'arguments': json.dumps({'result': result}, ensure_ascii=False)}]}
+
+    task = store.create(request)
+    run_review(store, Client(), task['id'])
+    saved = store.task(task['id'])
+    assert saved['status'] == 'completed'
+    assert len(calls) == 1
+    assert not {'check_numbers', 'lookup_supplier', 'validate_findings'} & calls[0][1]
+    assert {'check_numbers', 'lookup_supplier'} <= {row['tool'] for row in store.logs(task['id'])}
+    assert 'precomputed_results' in calls[0][0][0]['content']
+
+
+def test_gigachat_keeps_verified_supplier_finding_over_bad_model_citation(setup):
+    from app.agent import reconcile_rules
+    from app.documents import citation
+    from app.models import Finding
+    from app.rule_checks import policy_rules
+
+    store, request, original = setup
+    contract = store.put_document(parse_document('bad-inn.txt',
+        original.contract['text'].replace('7707083893', '0000000000').encode(), 'contract'))
+    kit = Toolkit(store, dict(request, contract_id=contract['id']))
+    draft = demo_result(kit)
+    verified = next(f for f in draft.findings if f.id == 'supplier')
+    result = draft.model_copy(deep=True)
+    result.findings = [f for f in result.findings if f.id != 'supplier']
+    result.findings.append(Finding(**dict(verified.model_dump(),
+        contract=citation(kit.template, kit.template['clauses'][0]),
+        evidence=[citation(kit.contract, kit.contract['clauses'][0])])))
+    checked = reconcile_rules(result, kit, policy_rules(kit), draft)
+    assert [f for f in checked.findings if f.id == 'supplier'] == [verified]
+    assert validate_result(checked, kit.docs, kit.contract)['valid']
+
+
+def test_gigachat_request_failure_is_logged_with_reason(setup):
+    store, request, _ = setup
+    request.update(mode='gigachat', model='test-model')
+
+    class Client:
+        def response(self, *args):
+            raise ValueError('GigaChat: HTTP 429 (chat/completions)')
+
+    task = store.create(request)
+    run_review(store, Client(), task['id'])
+    saved = store.task(task['id'])
+    errors = [log for log in store.logs(task['id']) if log['tool'] == 'llm_error']
+    assert saved['status'] == 'interrupted'
+    assert 'HTTP 429' in saved['error']
+    assert errors and errors[0]['result']['type'] == 'ValueError'
+    assert 'HTTP 429' in errors[0]['result']['message']
 
 def test_missing_specification_overrides_claim_of_compliance(setup):
     from app.agent import reconcile_rules
@@ -489,6 +525,8 @@ def test_third_failed_validation_saves_only_verifiable_findings(setup):
     run_review(store, Client(), task['id'])
     saved = store.task(task['id'])
     assert len(calls) == 3 and saved['status'] == 'interrupted'
+    assert 'Сохранено замечаний:' in saved['error']
+    assert any(log['tool'] == 'validation_stop' for log in store.logs(task['id']))
     result = ReviewResult.model_validate(saved['result'])
     assert any(f.id == 'acceptance' and f.decision == 'pending' for f in result.findings)
     assert all(f.id != 'invalid' for f in result.findings)
@@ -558,3 +596,79 @@ def test_shifted_rule_citation_preserves_other_rules(setup):
     assert rows[delivery.id].evidence is None
     assert 'Чужой вывод' not in rows[delivery.id].explanation
     assert rows[payment.id].evidence == reference and rows[payment.id].status == 'соответствует'
+
+
+def test_supplier_invalid_model_reference_is_recovered_before_validation(setup):
+    store, request, kit = setup
+    contract = store.put_document(parse_document('bad.txt',
+        kit.contract['text'].replace('7707083893', '7707083894').encode(), 'contract'))
+    request.update(mode='gigachat', model='test', contract_id=contract['id'])
+    kit = Toolkit(store, request)
+    result = demo_result(kit).model_dump()
+    supplier = next(f for f in result['findings'] if f['id'] == 'supplier')
+    supplier['contract']['clause_id'] = 'unknown'
+    supplier['evidence'] = [dict(supplier['contract'])]
+    class Client:
+        def response(self, *args):
+            return {'output':[dict(type='function_call',name='finish_review',call_id='1',
+                                   arguments=json.dumps({'result':result}))]}
+    task = store.create(request)
+    run_review(store, Client(), task['id'])
+    saved = store.task(task['id'])
+    assert saved['status'] == 'completed' and saved['steps'] == 1
+    assert validate_result(ReviewResult.model_validate(saved['result']),kit.docs,contract)['valid']
+    assert len([f for f in saved['result']['findings'] if f['id']=='supplier']) == 1
+
+
+def test_contract_cannot_justify_policy_violation(setup):
+    _, _, kit = setup
+    result = demo_result(kit)
+    f = result.findings[0]
+    f.evidence = [result.findings[1].contract]
+    assert not validate_result(result,kit.docs,kit.contract)['valid']
+    f.id = 'delivery-conflict-' + f.contract.clause_id + '-' + f.evidence[0].clause_id
+    f.category = 'на согласование'
+    assert not validate_result(result,kit.docs,kit.contract)['valid']
+
+
+def test_gigachat_token_cached_and_http_error_sanitized(tmp_path, monkeypatch):
+    from app.giga import GigaChat
+    monkeypatch.setenv('GIGACHAT_CREDENTIALS','test-key')
+    calls = []
+    def handler(request):
+        calls.append(request.url.path)
+        if request.url.path.endswith('/oauth'):
+            return httpx.Response(200,json={'access_token':'test-secret','expires_at':(time.time()+900)*1000})
+        return httpx.Response(429,text='test-secret')
+    api = GigaChat(tmp_path,httpx.Client(transport=httpx.MockTransport(handler)))
+    for _ in range(2):
+        with pytest.raises(ValueError,match='HTTP 429') as error:
+            api.models()
+        assert 'test-secret' not in str(error.value)
+    assert len(calls) == 3
+
+
+def test_resume_after_model_error_uses_saved_context(setup):
+    store, request, kit = setup
+    request.update(mode='gigachat', model='test')
+    task = store.create(request)
+    class Client:
+        count = 0
+        def response(self, model, history, *args):
+            self.count += 1
+            if self.count == 2:
+                raise ValueError('HTTP 429')
+            if self.count == 1:
+                name, payload = 'search_policy', {'query':'гарантия'}
+            else:
+                assert history[-1]['type'] == 'function_call_output'
+                assert sum(h.get('role') == 'user' for h in history) == 1
+                name, payload = 'finish_review', {'result':demo_result(kit).model_dump()}
+            return {'output':[dict(type='function_call',name=name,call_id=str(self.count),
+                                   arguments=json.dumps(payload))]}
+    client = Client()
+    run_review(store,client,task['id'])
+    assert store.task(task['id'])['status'] == 'interrupted'
+    run_review(store,client,task['id'])
+    saved = store.task(task['id'])
+    assert saved['status'] == 'completed' and saved['steps'] == 2 and not saved['error']
