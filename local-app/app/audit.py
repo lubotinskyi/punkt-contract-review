@@ -158,3 +158,24 @@ def matrix_findings(result):
             category='на согласование' if 'согласован' in row.basis.quote.lower() else 'нарушение',
             explanation=(row.explanation or 'В матрице отмечено расхождение. Сверьте цитаты.')[:4000],
             contract=row.evidence,evidence=[row.basis],suggestion='Согласовать редакцию с учётом указанного требования.'))
+
+
+def pack_context(context):
+    """Bound large inputs while retaining IDs and making every omission explicit."""
+    missing={}
+    for section,limit in (('contract_outline',32000),('template',12000)):
+        items=context[section]
+        size=sum(len(item['text']) for item in items)
+        if size<=limit:
+            continue
+        # Redistribute space from small clauses to long ones.
+        left=limit
+        for n,item in enumerate(sorted(items,key=lambda v:len(v['text']))):
+            take=left//(len(items)-n)
+            if len(item['text'])>take:
+                missing.setdefault(section,[]).append(item['id'])
+                item['text']=item['text'][:take]+'…'
+                item['partial']=True
+            left-=len(item['text'])
+    context['full_contract']=not missing.get('contract_outline')
+    return missing

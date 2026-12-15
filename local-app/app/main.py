@@ -3,7 +3,7 @@ import io
 import json
 import os
 import secrets
-import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from fastapi import FastAPI, Request, UploadFile, File, Form, HTTPException
 from fastapi.responses import FileResponse, JSONResponse, HTMLResponse, Response
@@ -22,6 +22,7 @@ ROOT=Path(__file__).resolve().parent.parent
 def create_app(data_dir=None,oauth_client=None):
     app=FastAPI(title='Пункт — проверка договоров',docs_url=None,redoc_url=None)
     store=Store(data_dir);oauth=GigaChat(store.root,oauth_client)
+    workers=ThreadPoolExecutor(max_workers=2,thread_name_prefix='punkt-review')
     csrf=secrets.token_urlsafe(40)
     app.state.store=store;app.state.oauth=oauth;app.state.csrf=csrf
 
@@ -96,8 +97,13 @@ def create_app(data_dir=None,oauth_client=None):
         if body.mode=='gigachat':
             if body.model not in {m['id'] for m in oauth.models()}:raise ValueError('Выберите доступную модель')
         t=store.create(r)
-        threading.Thread(target=run_review,args=(store,oauth,t['id']),daemon=True).start()
+        workers.submit(run_review,store,oauth,t['id'])
         return {'id':t['id']}
+
+    @app.post('/api/tasks/{id}/cancel')
+    def cancel(id:str):
+        store.cancel(id)
+        return {'ok':True}
 
     @app.post('/api/tasks/{id}/resume')
     def resume(id:str):
@@ -106,7 +112,15 @@ def create_app(data_dir=None,oauth_client=None):
         if t['status'] not in {'interrupted','failed'}:raise ValueError('Эту проверку нельзя продолжить')
         if t['steps']>=t['request']['max_steps'] or t['tokens']>=t['request']['max_tokens']:
             raise ValueError('Лимит исчерпан. Создайте новую проверку с большим бюджетом.')
-        threading.Thread(target=run_review,args=(store,oauth,id),daemon=True).start();return {'ok':True}
+        def queue(task,_):
+            if task['status'] not in ('interrupted','failed') or task['revision']!=t['revision']:
+                raise ValueError('Проверка уже запущена или изменена')
+            task.update(status='queued',error=None)
+            task.pop('diagnostic',None)
+        store.mutate(id,queue)
+        store.log(id,'resume',{}, {'message':'Проверка поставлена в очередь с сохранёнными лимитами.'})
+        workers.submit(run_review,store,oauth,id)
+        return {'ok':True}
 
     @app.get('/api/tasks/{id}/logs')
     def logs(id:str):store.task(id);return store.logs(id)
@@ -121,6 +135,7 @@ def create_app(data_dir=None,oauth_client=None):
             task['result']['summary'] = 'Юрист продолжил проверку по сохранённым результатам.'
             task['result']['limitations'].append('Автоматическая проверка не завершена. Требуется ручной анализ условий.')
             task['error'] = None
+            task.pop('diagnostic',None)
             task['approval'] = None
             task['revision'] += 1
         store.mutate(id, release)

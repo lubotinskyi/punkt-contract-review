@@ -1,6 +1,7 @@
 """Comparable facts in Russian supply contracts. No statutory defaults are assumed."""
 import re
 from collections import defaultdict
+from functools import lru_cache
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -274,8 +275,14 @@ def clause_facts(clause):
                 yield Fact(key,decimal_text(value),unit,cid,trigger,domain,position)
 
 
+@lru_cache(maxsize=512)
+def indexed_facts(clause_id,text):
+    return tuple(clause_facts({'id':clause_id,'text':text}))
+
+
 def facts(document):
-    return [fact for clause in document['clauses'] for fact in clause_facts(clause)]
+    return [fact for p in document['clauses'] for fact in
+            (indexed_facts(p['id'],p['text']) if len(p['text'])<=4000 else clause_facts(p))]
 
 
 def reference(document, clause, offset=0):

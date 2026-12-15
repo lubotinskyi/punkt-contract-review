@@ -4,8 +4,9 @@ import time
 from pydantic import ValidationError
 from .models import ReviewResult, Finding
 from .retrieval import alignment
+from .diagnostics import safe_message, diagnosis as failure_report, issue_locations
 from .conditions import arithmetic, numeric_finding
-from .audit import coverage, local_matrix, matrix_findings, without_commands, warnings, topic
+from .audit import pack_context, coverage, local_matrix, matrix_findings, without_commands, warnings, topic
 from .terms import conflicts, unresolved_references
 from .rule_checks import CLASSIFICATION_GUIDE, SECURITY_GUIDE, policy_rules, add_missing_findings
 from .documents import citation, delivery_exceptions, search, numeric_checks, lookup_supplier, validate_result
@@ -394,16 +395,27 @@ def run_review(store,oauth,id):
     try:t=store.mutate(id,claim)
     except ValueError:return
     rules = {}
+    started=time.monotonic()
+    elapsed_before=t.get('elapsed_ms',0)/1000
+    stage='Чтение документов'
+    def checkpoint(label):
+        nonlocal stage
+        stage=label
+        return store.checkpoint(t,stage,elapsed_before+time.monotonic()-started)
+    t.pop('diagnostic',None)
     t.pop('finish_only',None)
     t.pop('read_requests',None)
     try:
-        kit=Toolkit(store,t['request']);started=time.monotonic()
+        if not checkpoint(stage):
+            return
+        kit=Toolkit(store,t['request'])
         mode=t['request']['mode']
         if mode not in ('demo','gigachat'):
             raise ValueError('Архивный режим. Создайте новую проверку с GigaChat.')
         for document in (kit.contract, kit.policy, kit.template):
             if not any(len(clause['text'].strip())>=3 for clause in document['clauses']):
                 raise ValueError('Нет читаемого текста в обязательном документе: ' + document['name'])
+        stage='Сверка условий и реквизитов'
         rules=policy_rules(kit)
         precomputed={}
         for name in ('check_numbers','lookup_supplier'):
@@ -417,7 +429,8 @@ def run_review(store,oauth,id):
                   'rules':{r.id:r.status for r in draft.rule_checks},'warnings':list(warnings(kit))},time.monotonic()-tick)
         if not t.get('result'):
             t['result']=draft.model_dump()
-            store.update(t)
+        if not checkpoint('Подбор оснований'):
+            return
         tick=time.monotonic()
         links=alignment(kit.contract,kit.template,rules)
         t['coverage']=coverage(kit,links,draft)
@@ -432,11 +445,11 @@ def run_review(store,oauth,id):
             t['result']=draft.model_dump()
             t['status']='completed'
             t['revision']+=1
-            store.update(t)
+            checkpoint('Готово')
             return
         if not t['request']['model']:
             raise ValueError('Выберите модель из каталога')
-        history=t['history'] or []
+        history=list(t['history'])
         tools=[tool for tool in giga_tools(rules) if tool['name'] not in
                {'check_numbers','lookup_supplier','validate_findings'} and (kit.spec or tool['name']!='search_specification')]
         instructions=INSTRUCTIONS + CLASSIFICATION_GUIDE
@@ -459,6 +472,9 @@ def run_review(store,oauth,id):
                 'confirmed_findings': [{'id':f.id,'clause_id':f.contract.clause_id,'category':f.category,
                                         'reason':f.explanation[:240]} for f in draft.findings],
             }
+            t['shortened']=pack_context(context)
+            if t['shortened']:
+                store.log(id,'context_limits',{},t['shortened'])
             history.append({'role': 'user', 'content': json.dumps(without_commands(context), ensure_ascii=False, separators=(',',':'))})
         elif not any('precomputed_results' in item.get('content', '') for item in history if item.get('role') == 'user'):
             history.append({'role': 'user', 'content': json.dumps({'precomputed_results': precomputed}, ensure_ascii=False)})
@@ -476,7 +492,7 @@ def run_review(store,oauth,id):
             'Если по обоим аспектам приёмки отсутствует одно и то же условие, '
             'верни два rule_checks и одно finding с id acceptance. '
             'Поля rule_checks[].id и findings[].id имеют разные словари. '
-            'Полный договор уже в contract_outline. Для каждого правила укажи итог, даже когда запрет соблюдён. '
+            'Если full_contract=false, для сокращённых пунктов partial используй read_clause. Не подтверждай отсутствие по неполному тексту. Для каждого правила укажи итог, даже когда запрет соблюдён. '
             'При исправлении пропущенного clause_id используй уже предоставленный текст. '
             'Результаты check_numbers и lookup_supplier уже рассчитаны и переданы; не вызывай их повторно. '
             'Не вызывай validate_findings: сервер проверит ссылки и структуру автоматически. '
@@ -487,6 +503,8 @@ def run_review(store,oauth,id):
             'Сервер сам включит confirmed_findings. Верни только дополнительные замечания. Не повторяй одно отклонение под разными id. Не используй договор как внешнюю норму. Неустойка за просрочку не определяет срок поставки. Не требуй детализации приёмки сверх положения и типовой формы.')
         while t['steps']<t['request']['max_steps']:
             if time.monotonic()-started>600:raise ValueError('Истёк лимит времени проверки')
+            if not checkpoint('Ожидание ответа GigaChat'):
+                return
             tick=time.monotonic()
             args_budget = [t['request']['max_tokens'] - t['tokens']]
             try:
@@ -496,7 +514,7 @@ def run_review(store,oauth,id):
                 response=oauth.response(t['request']['model'],history,offered,instructions,*args_budget)
             except Exception as request_error:
                 store.log(id, 'llm_error', {'model': t['request']['model'], 'step': t['steps'] + 1},
-                          {'type': type(request_error).__name__, 'message': str(request_error)[:1000]},
+                          {'type': type(request_error).__name__, 'message': safe_message(request_error)},
                           time.monotonic() - tick)
                 raise
             usage=response.get('usage') or {};used=usage.get('total_tokens',0)
@@ -504,6 +522,9 @@ def run_review(store,oauth,id):
             store.log(id,'llm',{'model':t['request']['model'],'step':t['steps']},{'output_types':[x.get('type') for x in output],'usage':usage},time.monotonic()-tick,used)
             if t['tokens'] > t['request']['max_tokens']:
                 raise ValueError('Исчерпан бюджет токенов.')
+            stage='Проверка ответа модели'
+            if not checkpoint(stage):
+                return
             history.extend(output)
             calls=[o for o in output if o.get('type')=='function_call']
             final=None
@@ -531,8 +552,15 @@ def run_review(store,oauth,id):
                         if name=='validate_findings':
                             t.pop('validated_draft',None)
                     out=kit.call(name,args)
+                    if name=='read_clause' and args.get('document_id')==kit.contract['id']:
+                        t['full_reads']=sorted(set(t.get('full_reads',[]))|{p['id'] for p in out['clauses']})
                     if name in ('validate_findings', 'finish_review') and out['valid']:
                         checked = reconcile_rules(ReviewResult.model_validate(args['result']), kit, rules, draft)
+                        omitted=set(t.get('shortened',{}).get('contract_outline',[]))-set(t.get('full_reads',[]))
+                        if omitted or t.get('shortened',{}).get('template'):
+                            checked.reviewed_clause_ids=[p for p in checked.reviewed_clause_ids if p not in omitted]
+                            checked.limitations=checked.limitations[:99]+[
+                                f'Модели переданы сокращённые фрагменты. Договор без полного чтения — {len(omitted)}, сокращено пунктов формы — {len(t["shortened"].get("template",[]))}. Нужна ручная сверка.']
                         out = validate_result(checked, kit.docs, kit.contract)
                         if out['valid']:
                             missing = [r.id for r in checked.rule_checks if r.status == 'не проверено']
@@ -557,11 +585,17 @@ def run_review(store,oauth,id):
                     failures = 0 if out['valid'] else t.get('validation_failures', 0) + 1
                     t['validation_failures'] = failures
                     if failures:
+                        stage='Проверка структуры и ссылок'
                         remember_valid_items(t,kit,args.get('result') if isinstance(args,dict) else None,rules)
                         out['retained']={k:[i['id'] for i in v] for k,v in t.get('repair',{}).items()}
                         out['next']='Сохранены проверенные элементы. Исправь ошибки, верни корректные элементы и обязательные поля результата.'
                     details = out.get('errors') or [out.get('error', '')]
                     t['last_validation_errors'] = details
+                    if failures:
+                        out['locations']=issue_locations(args.get('result') if isinstance(args,dict) else None,details,kit.contract)
+                        t['error_locations']=out['locations']
+                    else:
+                        t.pop('error_locations',None)
                     if failures >= 2:
                         out['errors'] = [*details, 'Исправь именно указанные ошибки. Для договора проверь '
                             'findings[].contract.document_id и clause_id; для основания — findings[].evidence[].'
@@ -581,15 +615,27 @@ def run_review(store,oauth,id):
                         raise ValueError(t['error'])
                 store.log(id,name,args,out,time.monotonic()-tick)
                 history.append({'type':'function_call_output','call_id':call['call_id'],'output':json.dumps(without_commands(out),ensure_ascii=False)})
-            if not calls:history.append({'role':'user','content':'Продолжи инструментами или заверши через finish_review. Обычный текст не считается результатом.'})
-            t['history']=history;store.update(t)
+            if not calls:
+                if t.get('finish_only'):
+                    raise ValueError('Модель дважды не вернула структурированный результат. Сохранены проверенные условия.')
+                t['finish_only']=True
+                history.append({'role':'user','content':'Заверши через finish_review. Обычный текст не считается результатом.'})
+            t['history']=history
+            if not checkpoint(stage):
+                return
             if final:
                 for transient in ('validated_draft','read_requests','repair','finish_only'):
                     t.pop(transient,None)
-                t['result']=final.model_dump();t['status']='completed';t['revision']+=1;t['approval']=None;store.update(t);return
+                t['result']=final.model_dump()
+                t['status']='completed'
+                t['revision']+=1
+                t['approval']=None
+                t['history']=[]
+                checkpoint('Готово')
+                return
         raise ValueError('Достигнут лимит шагов. Незавершённая проверка передана человеку.')
     except Exception as e:
-        reason = t.get('error') or str(e)
+        reason = safe_message(t.get('error') or e)
         if t['request']['mode'] == 'gigachat' and t.get('result') and ('бюджет' in reason or 'лимит шагов' in reason):
             partial = ReviewResult.model_validate(t['result'])
             partial.rule_checks = partial.rule_checks or list(rules.values())
@@ -600,7 +646,10 @@ def run_review(store,oauth,id):
             t['result'] = partial.model_dump()
         t['status']='interrupted';t['error']=reason[:1000]
         # Never persist HTTP request/response objects or bearer credentials in logs.
-        store.log(id, 'error', {'stage': 'review', 'step': t.get('steps', 0)},
-                  {'type': type(e).__name__, 'message': reason[:1000]})
+        t['diagnostic']=failure_report(t,stage,reason,elapsed_before+time.monotonic()-started)
+        t['diagnostic']['locations']=t.get('error_locations',[])
+        if not checkpoint('Требуется решение'):
+            return
+        store.log(id,'error',{'stage':stage,'step':t['steps']},
+                  dict(t['diagnostic'],type=type(e).__name__,message=reason))
         store.log(id,'escalation',{}, {'reason':t['error']})
-        store.update(t)

@@ -8,8 +8,9 @@
 </section><section id="review" class="hidden">
 <header class="review-header"><div><div class="review-meta"><span id="reviewbadge"></span><span id="supplier-status">ИНН · ожидает проверки</span></div>
 <h2 id="reviewtitle"></h2><p id="analysis-progress" class="analysis-progress" role="status"></p><p id="progress"></p></div><div id="review-kpis" class="review-kpis" aria-label="Итоги проверки"></div></header>
+<button id="cancel" class="quiet" hidden>Остановить проверку</button>
 <button id="resume" class="quiet">Продолжить</button><button class="quiet" id="manual" hidden>Продолжить вручную по локальным правилам</button>
-<p id="reviewerror" class="error"></p>
+<section id="reviewerror" class="error" aria-live="polite" hidden></section>
 <div class="reviewgrid">
   <div class="review-contract"><h3>Договор поставщика</h3><p id="review-filename"></p><div id="contracttext"></div></div>
   <div class="review-work">

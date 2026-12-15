@@ -6,6 +6,7 @@ import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+from .diagnostics import compact_log, diagnosis
 
 def now():
     return datetime.now(timezone.utc).isoformat()
@@ -28,7 +29,8 @@ class Store:
             ''')
             for row in c.execute('SELECT id,payload FROM tasks').fetchall():
                 t=json.loads(row['payload'])
-                if t['status']=='running':
+                if t['status'] in ('running','queued'):
+                    t.pop('cancel_requested',None)
                     t['status']='interrupted'
                     t['error']='Приложение перезапущено. Проверку можно продолжить.'
                     c.execute('UPDATE tasks SET payload=? WHERE id=?',(json.dumps(t,ensure_ascii=False),t['id']))
@@ -82,7 +84,37 @@ class Store:
         with self.connect() as c:
             c.execute('UPDATE tasks SET payload=? WHERE id=?',(json.dumps(t,ensure_ascii=False),t['id']))
 
+    def cancel(self,id):
+        def stop(task,_):
+            if task['status'] not in ('running','queued'):
+                raise ValueError('Остановить можно только активную проверку')
+            task['cancel_requested']=True
+        self.mutate(id,stop)
+        self.log(id,'cancel_requested',{}, {'message':'Новые шаги остановятся после текущей операции.'})
+
+    def checkpoint(self,t,stage,elapsed):
+        # Merge a concurrent cancellation under the same SQLite write lock as the checkpoint.
+        def save(current,_):
+            if current.get('cancel_requested'):
+                t['status']='interrupted'
+                t['error']='Проверка остановлена пользователем.'
+                t['diagnostic']=diagnosis(t,stage,t['error'],elapsed)
+                t['approval']=None
+                t.pop('cancel_requested',None)
+                t['stage']='Остановлено'
+            else:
+                t['stage']=stage
+            t['elapsed_ms']=round(elapsed*1000)
+            current.clear()
+            current.update(t)
+        self.mutate(t['id'],save)
+        if t.get('error')=='Проверка остановлена пользователем.':
+            self.log(t['id'],'cancelled',{},t['diagnostic'])
+            return False
+        return True
+
     def log(self,id,tool,args,result,elapsed=0,tokens=0):
+        args,result=compact_log(tool,args,result)
         payload={'at':now(),'tool':tool,'arguments':args,'result':result,'elapsed_ms':round(elapsed*1000),'tokens':tokens}
         with self.connect() as c:
             c.execute('INSERT INTO logs(task_id,payload) VALUES(?,?)',(id,json.dumps(payload,ensure_ascii=False)))

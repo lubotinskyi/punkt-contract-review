@@ -202,3 +202,11 @@ body,button,.button,input,select,textarea,.folio-brand,.folio-nav nav,.folio-bot
 #preview-text small{color:#266548;font-weight:600}
 #preview-text p{white-space:pre-wrap;font:1.1rem/1.55 Georgia,serif;margin:4px 0 20px}
 #preview-text h3{font-size:1.25rem}
+
+#reviewerror:not([hidden]),.review-log.log-notice{margin:12px 0;padding:16px;border:1px solid #dabab0;background:#fff2ec;color:#713622;border-radius:16px;overflow-wrap:anywhere}
+#reviewerror p,.review-log p{margin:6px 0;line-height:1.55}
+#reviewerror button{display:block;margin-top:8px}
+.review-log>summary{flex-wrap:wrap;gap:8px}
+.review-log .log-data{margin-top:8px}
+.log-data summary{cursor:pointer;font-size:.9rem}
+.log-data pre{max-height:24rem;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}

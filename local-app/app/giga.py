@@ -23,6 +23,8 @@ class GigaChat:
         self.lock = threading.Lock()
         self.cached_token = ""
         self.expires = 0
+        self.catalog=[]
+        self.catalog_until=0
 
     def configured(self):
         return bool(os.getenv("GIGACHAT_CREDENTIALS") or self.key_path.is_file())
@@ -59,8 +61,12 @@ class GigaChat:
                             headers={"Authorization": "Bearer " + self.token()}, **kwargs)
 
     def models(self):
+        if time.monotonic()<self.catalog_until:
+            return self.catalog
         models = [{"id": m["id"], "name": m["id"]} for m in self.api("GET", "models")["data"] if "embedding" not in m["id"].lower()]
-        return sorted(models, key=lambda model: (model["id"] != "GigaChat-3-Ultra", model["id"]))
+        self.catalog=sorted(models, key=lambda model: (model["id"] != "GigaChat-3-Ultra", model["id"]))
+        self.catalog_until=time.monotonic()+120
+        return self.catalog
 
     def response(self, model, history, tools, instructions, budget):
         messages = [{"role": "system", "content": instructions}]
@@ -84,7 +90,7 @@ class GigaChat:
         if available < 128:
             raise ValueError('Недостаточно бюджета токенов для следующего шага.')
         data = self.api('POST', 'chat/completions', json={'model': model, 'messages': messages,
-            'functions': functions, 'function_call': 'auto', 'max_tokens': available, 'temperature': 0.1})
+            'functions': functions, 'function_call': {'name':'finish_review'} if len(functions)==1 and functions[0]['name']=='finish_review' else 'auto', 'max_tokens': available, 'temperature': 0.1})
         message = data['choices'][0]['message']
         call = message.get('function_call')
         if call:
