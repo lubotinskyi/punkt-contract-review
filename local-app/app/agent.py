@@ -3,6 +3,7 @@ import re
 import time
 from pydantic import ValidationError
 from .models import ReviewResult, Finding
+from .retrieval import alignment
 from .rule_checks import CLASSIFICATION_GUIDE, SECURITY_GUIDE, policy_rules, add_missing_findings
 from .documents import citation, delivery_exceptions, delivery_deadline_conflicts, search, numeric_checks, lookup_supplier, validate_result
 
@@ -122,6 +123,12 @@ class Toolkit:
             return value
         if 'document_id' in value and 'clause_id' in value:
             document = self.docs.get(value['document_id'])
+            if document is self.policy and isinstance(value['clause_id'], str):
+                # Split rules share a physical policy clause. Only resolve known rule keys.
+                if value['clause_id'].endswith(('-quantity', '-quality')):
+                    rule = policy_rules(self).get(value['clause_id'])
+                    if rule:
+                        value = dict(value, clause_id=rule.basis.clause_id)
             clause = next((p for p in document['clauses'] if p['id'] == value['clause_id']), None) if document else None
             if clause:
                 return dict(value, quote=clause['text'][:4000])
@@ -313,26 +320,38 @@ def run_review(store,oauth,id):
             precomputed[name] = kit.call(name, args)
             store.log(id, name, args, precomputed[name], time.monotonic() - tick)
         draft = demo_result(kit, precomputed['check_numbers'], precomputed['lookup_supplier'])
-        if not t['history']:
-            context = {
-                'task': 'Проверить договор поставки по каждому правилу и найти противоречия между пунктами.',
-                'documents': [{'id': d['id'], 'role': d['role'], 'name': d['name']} for d in kit.docs.values()],
-                'contract_outline': [{'id': c['id'], 'text': c['text']} for c in kit.contract['clauses']],
-                'rules': {key: {'requirement': r.requirement, 'basis': r.basis.model_dump()} for key, r in rules.items()},
-                'template': [{'id': c['id'], 'text': c['text']} for c in kit.template['clauses']],
-                'precomputed_results': precomputed,
-                'confirmed_findings': [f.model_dump() for f in draft.findings],
-            }
-            history.append({'role': 'user', 'content': json.dumps(context, ensure_ascii=False)})
-        elif not any('precomputed_results' in item.get('content', '') for item in history if item.get('role') == 'user'):
-            history.append({'role': 'user', 'content': json.dumps({'precomputed_results': precomputed}, ensure_ascii=False)})
         for document in (kit.contract, kit.policy, kit.template):
             if not any(clause['text'].strip() for clause in document['clauses']):
                 raise ValueError('Нет читаемого текста в обязательном документе: ' + document['name'])
         if not t.get('result'):
             t['result'] = draft.model_dump()
             store.update(t)
-        instructions += (' В findings включай только отклонения, для которых есть применимое основание. '
+        tick = time.monotonic()
+        links = alignment(kit.contract, kit.template, rules)
+        store.log(id,'retrieve_sources',{},links,time.monotonic()-tick)
+        if not t['history']:
+            context = {
+                'task': 'Проверить договор поставки по каждому правилу и найти противоречия между пунктами.',
+                'documents': [{'id': d['id'], 'role': d['role'], 'name': d['name']} for d in kit.docs.values()],
+                'contract_outline': [{'id': c['id'], 'text': c['text'], **links['by_clause'][c['id']]}
+                                     for c in kit.contract['clauses']],
+                'rules': {key: {'requirement': r.requirement, 'basis': {'document_id':r.basis.document_id,'clause_id':r.basis.clause_id},
+                                'candidates':links['by_rule'][key],
+                                **({'source_text':r.basis.quote} if r.requirement != r.basis.quote else {})}
+                          for key,r in rules.items()},
+                'template': [{'id':c['id'], 'text':c['text'], 'candidates':links['by_template'][c['id']]}
+                             for c in kit.template['clauses']],
+                'precomputed_results': precomputed,
+                'confirmed_findings': [f.model_dump() for f in draft.findings],
+            }
+            history.append({'role': 'user', 'content': json.dumps(context, ensure_ascii=False, separators=(',',':'))})
+        elif not any('precomputed_results' in item.get('content', '') for item in history if item.get('role') == 'user'):
+            history.append({'role': 'user', 'content': json.dumps({'precomputed_results': precomputed}, ensure_ascii=False)})
+        instructions += (' В contract_outline массивы rules и template указывают на похожие правила и пункты формы. '
+            'В rules и template поле candidates содержит возможные пункты договора. Сходство не доказывает соответствие. '
+            'Проверь по полному договору каждое требование, включая отсутствующие в подсказках условия. '
+            'Для evidence по положению копируй оба поля из rules[id].basis. Суффиксы -quality и -quantity есть только у ключей правил. '
+            'В findings включай только отклонения, для которых есть применимое основание. '
             'Если положение допускает превышение по согласованию, категория «на согласование», даже если подтверждение не приложено. '
             'Если договор указывает оба вида приёмки и срок как в форме, не требуй описания иных процедур, когда положение их не требует. '
             'Отсутствие необязательной оговорки из шаблона без требования положения опиши в summary. '

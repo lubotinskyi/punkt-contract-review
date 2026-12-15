@@ -2,30 +2,14 @@ import hashlib
 import json
 import re
 import uuid
-import os
-import threading
-from functools import lru_cache
 from datetime import datetime
 from pathlib import Path
 from decimal import Decimal, InvalidOperation
 from .pdf_reader import read_pdf, SECTION
 from .word_reader import read_word
-from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.metrics.pairwise import cosine_similarity
+from .retrieval import search
 
 ROLES={'contract','template','policy','specification','suppliers'}
-SEMANTIC_MODEL=os.environ.get('CONTRACT_SEMANTIC_MODEL','')
-EMBED_LOCK=threading.Lock()
-
-@lru_cache(maxsize=1)
-def semantic_model():
-    try:from sentence_transformers import SentenceTransformer
-    except ImportError:raise ValueError('Установите requirements-semantic.txt для нейросетевого поиска')
-    return SentenceTransformer(SEMANTIC_MODEL,device='cpu',trust_remote_code=False)
-
-@lru_cache(maxsize=12)
-def semantic_index(texts):
-    with EMBED_LOCK:return semantic_model().encode(list(texts),normalize_embeddings=True)
 
 def parse_document(name, data, role):
     if role not in ROLES: raise ValueError('Неизвестный тип документа')
@@ -66,22 +50,6 @@ def verify_citation(c,docs,allowed_roles=None):
     if not d or (allowed_roles and d['role'] not in allowed_roles): return False
     p=next((p for p in d['clauses'] if p['id']==c.clause_id),None)
     return bool(p and normalized(c.quote) in normalized(p['text']))
-
-def search(document,query,k=4):
-    if not isinstance(query,str) or not query.strip() or len(query)>1000: raise ValueError('Нужен поисковый запрос до 1000 символов')
-    texts=[p['text'] for p in document['clauses']]
-    # Character TF-IDF is an explicit offline baseline, not a neural semantic model.
-    v=TfidfVectorizer(analyzer='char_wb',ngram_range=(3,5),max_features=25000)
-    x=v.fit_transform(texts+[query]);scores=cosine_similarity(x[-1],x[:-1]).ravel()
-    retrieval='local_char_tfidf'
-    if SEMANTIC_MODEL:
-        embedded=semantic_index(tuple(texts))
-        with EMBED_LOCK:q=semantic_model().encode([query],normalize_embeddings=True)
-        dense=cosine_similarity(q,embedded).ravel()
-        scores=0.45*scores+0.55*dense
-        retrieval='local_hybrid_semantic_tfidf'
-    ids=sorted(range(len(texts)),key=lambda i:float(scores[i]),reverse=True)[:min(k,8)]
-    return [{'document_id':document['id'],**document['clauses'][i],'score':round(float(scores[i]),4),'retrieval':retrieval} for i in ids if scores[i]>0.01]
 
 def citation(d,p):
     return {'document_id':d['id'],'clause_id':p['id'],'quote':p['text']}

@@ -25,6 +25,19 @@ def fixture_docs(store):
 def setup(tmp_path):
     store=Store(tmp_path);request=fixture_docs(store);return store,request,Toolkit(store,request)
 
+def test_split_rule_citations_resolve_only_in_policy(setup):
+    _, _, kit = setup
+    for suffix in ('quality', 'quantity'):
+        ref = {'document_id':kit.policy['id'], 'clause_id':'p8-' + suffix}
+        source = kit.restore_quotes(ref)
+        assert source['clause_id'] == 'p8'
+        assert source['quote'] == kit.policy['clauses'][7]['text']
+        other = dict(ref, document_id=kit.contract['id'])
+        assert kit.restore_quotes(other) == other
+    unknown = dict(ref, clause_id='p3-quality')
+    assert kit.restore_quotes(unknown) == unknown
+
+
 def test_numeric_and_categories(setup):
     store,r,kit=setup
     checks={c['field']:c for c in numeric_checks(kit.contract,kit.policy,kit.spec)}
@@ -382,7 +395,7 @@ def test_gigachat_precomputes_local_checks_and_finishes_in_one_model_call(setup)
     assert saved['status'] == 'completed'
     assert len(calls) == 1
     assert not {'check_numbers', 'lookup_supplier', 'validate_findings'} & calls[0][1]
-    assert {'check_numbers', 'lookup_supplier'} <= {row['tool'] for row in store.logs(task['id'])}
+    assert {'check_numbers', 'lookup_supplier', 'retrieve_sources'} <= {row['tool'] for row in store.logs(task['id'])}
     assert 'precomputed_results' in calls[0][0][0]['content']
 
 
