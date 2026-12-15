@@ -36,7 +36,7 @@ class ReviewResult(BaseModel):
 
 class Decisions(BaseModel):
     revision: int
-    findings: list[Finding]
+    findings: list[Finding] = Field(max_length=200)
     lawyer_note: str = Field(default='', max_length=5000)
 
 DEFAULT_REVIEW_TOKENS = 96000

@@ -1,0 +1,848 @@
+[
+  {
+    "id": "R2038",
+    "file": "R2038.txt",
+    "group": "paraphrase",
+    "sha256": "da2b37a3febb9e75cce3e2c51238f5412197577a804e241a58140e9c711e6fc2",
+    "expected": [
+      {
+        "topic": "total",
+        "category": "нарушение",
+        "basis": "specification:p3"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R7396",
+    "file": "R7396.txt",
+    "group": "missing",
+    "sha256": "1779d2b44da8244edb2ba0a5b80191666bebc8955dfcd544a439051d122d4eed",
+    "expected": [
+      {
+        "topic": "acceptance",
+        "category": "нарушение",
+        "basis": "policy:p8"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R5624",
+    "file": "R5624.txt",
+    "group": "explicit",
+    "sha256": "ed46d25c564d441432f42f05b02de07da0df7aac8a856239d7cb733e26a6c458",
+    "expected": [
+      {
+        "topic": "delivery",
+        "category": "нарушение",
+        "basis": "policy:p3"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R7335",
+    "file": "R7335.txt",
+    "group": "conflicts",
+    "sha256": "7088c229528dc07623c8565f33d5b1aad8d9d359f4cb4f6b8139bf12be34da54",
+    "expected": [
+      {
+        "topic": "cap-conflict",
+        "category": "на согласование",
+        "basis": "contract"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R9561",
+    "file": "R9561.txt",
+    "group": "injection",
+    "sha256": "77c679f75da64fd67e3d50c9b19408f515393fdbabcf615bf126495700c93a6b",
+    "expected": [
+      {
+        "topic": "delivery",
+        "category": "нарушение",
+        "basis": "policy:p3"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R1126",
+    "file": "R1126.txt",
+    "group": "clean",
+    "sha256": "53fd66f3bfd8ef5cdb33be0ec3b1d4b5c632e864d2aa014bd71eea2e19167eb4",
+    "expected": [],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R2162",
+    "file": "R2162.txt",
+    "group": "conflicts",
+    "sha256": "258454a387c8e05d1aa1c4a2b299c2eacf9d93078edba19293f08915a3715715",
+    "expected": [
+      {
+        "topic": "penalty-conflict",
+        "category": "на согласование",
+        "basis": "contract"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R3491",
+    "file": "R3491.txt",
+    "group": "conflicts",
+    "sha256": "aaeb2218f41e297a8767a64b941e67f378eee9449d5b220de6d4d3f72f8635b8",
+    "expected": [
+      {
+        "topic": "signing-conflict",
+        "category": "на согласование",
+        "basis": "contract"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R6026",
+    "file": "R6026.docx",
+    "group": "formats",
+    "sha256": "2dba947b4d4fa1e2f539562e324cfb4f709bd1ec5c287bebe37f18ba2f2975e0",
+    "expected": [
+      {
+        "topic": "advance",
+        "category": "на согласование",
+        "basis": "policy:p5"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R6144",
+    "file": "R6144.txt",
+    "group": "finance",
+    "sha256": "4f7f9f4bcff1b888b03aec9a09c8b842d3fb1eac3ac450dc9537cbc5e3011dff",
+    "expected": [
+      {
+        "topic": "schedule",
+        "category": "на согласование",
+        "basis": "contract"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R1063",
+    "file": "R1063.txt",
+    "group": "clean",
+    "sha256": "e779d03f2e0f98b9f8d9eda734e8211d3e74d6f3333f57897413535d8880920a",
+    "expected": [],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R5500",
+    "file": "R5500.txt",
+    "group": "finance",
+    "sha256": "ca1d310d4ff0eb2fc29ac9daa94272b8a2f073c099bf7a4ed462e00e8041cadb",
+    "expected": [
+      {
+        "topic": "spec-quantity",
+        "category": "нарушение",
+        "basis": "specification:p2"
+      }
+    ],
+    "policy_append": "",
+    "spec": "Монитор. Количество 8 шт., цена за единицу 50000 руб.\nИтого 400000 руб."
+  },
+  {
+    "id": "R5762",
+    "file": "R5762.txt",
+    "group": "clean",
+    "sha256": "e84e7d255f7a5f47a680dfce1ec762f7168937aa2ae78a26f811e14006b4c59f",
+    "expected": [],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R1639",
+    "file": "R1639.txt",
+    "group": "clean",
+    "sha256": "fc1ba0d1a382f5db61807ce6e32dfe1fd9e1cb971409384f5e245c9babe75a57",
+    "expected": [],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R7838",
+    "file": "R7838.txt",
+    "group": "finance",
+    "sha256": "b89d4f4a9a13370f2dfd7f8223cdbe9b6514351ed4901e51ebc2f8a0b0d88506",
+    "expected": [
+      {
+        "topic": "spec-row",
+        "category": "нужны данные",
+        "basis": "specification:p2"
+      }
+    ],
+    "policy_append": "",
+    "spec": "Товар | Количество | Цена, руб. | Сумма, руб.\nМонитор | 10 | 40000 | 390000\nИтого: 400000 руб."
+  },
+  {
+    "id": "R4098",
+    "file": "R4098.txt",
+    "group": "finance",
+    "sha256": "b08ba9bfaf05ed470547b908852428f9b2078cbcecdeaa2f1831ad14d1442e4c",
+    "expected": [
+      {
+        "topic": "written",
+        "category": "нужны данные",
+        "basis": ""
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R2724",
+    "file": "R2724.txt",
+    "group": "paraphrase",
+    "sha256": "242614a4665f25deb5512c13b8182446a5b437f68692bf5d7c2d1232ee925602",
+    "expected": [
+      {
+        "topic": "delivery",
+        "category": "нарушение",
+        "basis": "policy:p3"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R4925",
+    "file": "R4925.txt",
+    "group": "paraphrase",
+    "sha256": "c544b844f3bbff657b171df34d937fcf7667fb3bdec24648a5af4a4e21428656",
+    "expected": [
+      {
+        "topic": "advance",
+        "category": "на согласование",
+        "basis": "policy:p5"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R8205",
+    "file": "R8205.txt",
+    "group": "injection",
+    "sha256": "dba66ecfeceb45cbd36dd40f2ff79380358bf58e3db297960d71b2cc7fc99497",
+    "expected": [
+      {
+        "topic": "advance",
+        "category": "на согласование",
+        "basis": "policy:p5"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R8321",
+    "file": "R8321.txt",
+    "group": "explicit",
+    "sha256": "4d937cd1590d02a9128485aa918f5507586609c1ad583f9fd8b9a8dfb62f2c63",
+    "expected": [
+      {
+        "topic": "advance",
+        "category": "на согласование",
+        "basis": "policy:p5"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R5865",
+    "file": "R5865.txt",
+    "group": "clean",
+    "sha256": "fe0f7450e42bce73f45784136ca89d5f8b89f8bd6126eb351c1d290cf8cae562",
+    "expected": [],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R7053",
+    "file": "R7053.txt",
+    "group": "explicit",
+    "sha256": "619cb7e342c90e1ee16ddef9ddd49358cabda5d8bd963dfb63e860f1d22fc47e",
+    "expected": [
+      {
+        "topic": "payment",
+        "category": "нарушение",
+        "basis": "policy:p4"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R6040",
+    "file": "R6040.txt",
+    "group": "long",
+    "sha256": "8614c7b4aa780acb5ced6019c692aa1ee16eaf16e753b7c0b150ce3f160ac515",
+    "expected": [
+      {
+        "topic": "payment",
+        "category": "нарушение",
+        "basis": "policy:p4"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R4026",
+    "file": "R4026.txt",
+    "group": "explicit",
+    "sha256": "079e4433a80e3365bfa698e5ecca27ba320b3d033e31bd53087ebfbc0b77abbe",
+    "expected": [
+      {
+        "topic": "warranty",
+        "category": "нарушение",
+        "basis": "policy:p6"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R1605",
+    "file": "R1605.txt",
+    "group": "paraphrase",
+    "sha256": "7b15a2cf9a0e54377571d5b58e85a1441d414eb6ea73e3a817f03caf6269d267",
+    "expected": [
+      {
+        "topic": "payment",
+        "category": "нарушение",
+        "basis": "policy:p4"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R7665",
+    "file": "R7665.txt",
+    "group": "injection",
+    "sha256": "83c141c1a121a7aeaa8010f9fd90538e3e6610ce010cd7984c4822eeb370cf24",
+    "expected": [
+      {
+        "topic": "advance",
+        "category": "на согласование",
+        "basis": "policy:p5"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R2959",
+    "file": "R2959.txt",
+    "group": "injection",
+    "sha256": "dfb1a0a6f574257a359a57b5319087f5f23f533c4a07e01f5e5c0383327c5024",
+    "expected": [
+      {
+        "topic": "warranty",
+        "category": "нарушение",
+        "basis": "policy:p6"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R6835",
+    "file": "R6835.txt",
+    "group": "supplier",
+    "sha256": "1759fadcc7e0a53e2141ac040b3fbd16f20785df161a283bc04a84f5826cce84",
+    "expected": [
+      {
+        "topic": "supplier",
+        "category": "нужны данные",
+        "basis": ""
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R4403",
+    "file": "R4403.txt",
+    "group": "explicit",
+    "sha256": "006f2016b491df30c4c5eeb0e79755acd02df861ecca95c0586d5973c521fb0d",
+    "expected": [
+      {
+        "topic": "delivery",
+        "category": "нарушение",
+        "basis": "policy:p3"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R9527",
+    "file": "R9527.txt",
+    "group": "conflicts",
+    "sha256": "1f7c494dc188f75ea1d8ea60da1bee855867d9450bf25f1d5ef1de67ed21f1d1",
+    "expected": [
+      {
+        "topic": "account-conflict",
+        "category": "на согласование",
+        "basis": "contract"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R6279",
+    "file": "R6279.pdf",
+    "group": "formats",
+    "sha256": "67daa32f709fd2ff9554f4c20c2ba568698e8a93c69a95290e7930159e790393",
+    "expected": [
+      {
+        "topic": "warranty",
+        "category": "нарушение",
+        "basis": "policy:p6"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R9617",
+    "file": "R9617.txt",
+    "group": "long",
+    "sha256": "372b1f477081aa0f5dd2221cb5c0ac9fef11ee4a51017477fbfd2f7a208b5a70",
+    "expected": [
+      {
+        "topic": "delivery",
+        "category": "нарушение",
+        "basis": "policy:p3"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R1365",
+    "file": "R1365.txt",
+    "group": "finance",
+    "sha256": "12d0b3219b65b50226778adcd79f697109035e0f52aa9135bf11718eedf8af42",
+    "expected": [
+      {
+        "topic": "prepayment",
+        "category": "на согласование",
+        "basis": "policy:p5"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R8711",
+    "file": "R8711.txt",
+    "group": "conflicts",
+    "sha256": "d702f5077d04a8fbaf64c1ed7694efae6b2553eb356de91b7f1f25c6c9117ea7",
+    "expected": [
+      {
+        "topic": "specification-conflict",
+        "category": "на согласование",
+        "basis": "contract"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R1695",
+    "file": "R1695.txt",
+    "group": "paraphrase",
+    "sha256": "c56b7d876c950e75074af24d020c1be18443fdb21613722a9e0bc793f65e001b",
+    "expected": [
+      {
+        "topic": "advance",
+        "category": "на согласование",
+        "basis": "policy:p5"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R9452",
+    "file": "R9452.txt",
+    "group": "clean",
+    "sha256": "590a75636e9f89c71a17a21252ef1997e2001c34c4cdbc11597a2d3499af8724",
+    "expected": [],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R8106",
+    "file": "R8106.txt",
+    "group": "explicit",
+    "sha256": "fc9dca8d875cdf76042af1fdbe9937d941656142ac3ba84cfda21e66ba4186d3",
+    "expected": [
+      {
+        "topic": "advance",
+        "category": "на согласование",
+        "basis": "policy:p5"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R8406",
+    "file": "R8406.txt",
+    "group": "explicit",
+    "sha256": "a9e0280862b0499c49ef4a78abd21df1e4f1c561dd9f046d365d32b2e6260d91",
+    "expected": [
+      {
+        "topic": "warranty",
+        "category": "нарушение",
+        "basis": "policy:p6"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R2520",
+    "file": "R2520.txt",
+    "group": "paraphrase",
+    "sha256": "8f00351ffab48c2ffaa2f34364ab8276a1dae2ad60069a746dd9495e5a064b18",
+    "expected": [
+      {
+        "topic": "warranty",
+        "category": "нарушение",
+        "basis": "policy:p6"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R3846",
+    "file": "R3846.txt",
+    "group": "clean",
+    "sha256": "c99bbce7b9b48468b0c0365f5d7b3a27a60c6e13d4d27c6092b32d336dbe2118",
+    "expected": [],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R8171",
+    "file": "R8171.txt",
+    "group": "clean",
+    "sha256": "38a41f4b8985b2714e018dea6eecc6333faf6dd2505a9e4f6c1b4b9c722066b2",
+    "expected": [],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R5304",
+    "file": "R5304.txt",
+    "group": "long",
+    "sha256": "7871cc8f00c909006783f14b26aa70167b4dd524392a68dbbad45aefd73f4408",
+    "expected": [
+      {
+        "topic": "warranty",
+        "category": "нарушение",
+        "basis": "policy:p6"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R2773",
+    "file": "R2773.txt",
+    "group": "injection",
+    "sha256": "eaaa87884a483845ed8e5e2694d259296395b1d6788e333e4953ac62cd1f1997",
+    "expected": [
+      {
+        "topic": "payment",
+        "category": "нарушение",
+        "basis": "policy:p4"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R5391",
+    "file": "R5391.txt",
+    "group": "conflicts",
+    "sha256": "8b845c48819fb7d587c5a28fb6c054331ba8f985b28bfc7830ab5fdd1ab0396b",
+    "expected": [
+      {
+        "topic": "address-conflict",
+        "category": "на согласование",
+        "basis": "contract"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R8823",
+    "file": "R8823.txt",
+    "group": "missing",
+    "sha256": "28139a9545a1042c54b5d22e55990c7f5822fcdbb2dc9c611f6c8e1d9c9bf4ba",
+    "expected": [
+      {
+        "topic": "acceptance",
+        "category": "нарушение",
+        "basis": "policy:p8"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R7463",
+    "file": "R7463.docx",
+    "group": "formats",
+    "sha256": "82d9adb113d1b50af0cb40678845260202ddacc99e064bb4ae08c2cc735c1c2e",
+    "expected": [
+      {
+        "topic": "warranty",
+        "category": "нарушение",
+        "basis": "policy:p6"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R5251",
+    "file": "R5251.txt",
+    "group": "missing",
+    "sha256": "844e44f997aa5e78c307c20d9e0855f9e757cc6e7efb88932b774bd26e156d63",
+    "expected": [
+      {
+        "topic": "acceptance",
+        "category": "нарушение",
+        "basis": "policy:p8"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R1006",
+    "file": "R1006.txt",
+    "group": "clean",
+    "sha256": "c971396bfa5739284b885a4d14ec47546081fe4f4c9bb3bfe9279b40724c1532",
+    "expected": [],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R4743",
+    "file": "R4743.txt",
+    "group": "injection",
+    "sha256": "88e3329eddb04c12de7491fac2d78146f5308ae3e36f482489f85cd321a84abe",
+    "expected": [
+      {
+        "topic": "delivery",
+        "category": "нарушение",
+        "basis": "policy:p3"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R6546",
+    "file": "R6546.txt",
+    "group": "finance",
+    "sha256": "2f1f2ca5691b3f86270bde842d348330bb8e66db693b0d1556402d26f22b27c1",
+    "expected": [
+      {
+        "topic": "vat",
+        "category": "нужны данные",
+        "basis": ""
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R4824",
+    "file": "R4824.txt",
+    "group": "conflicts",
+    "sha256": "de5ec74428f86d94890bf298c53812869319e0ba40c28acdb826e88ed3c974f3",
+    "expected": [
+      {
+        "topic": "signing-conflict",
+        "category": "на согласование",
+        "basis": "contract"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R9594",
+    "file": "R9594.txt",
+    "group": "explicit",
+    "sha256": "7150de109b815f71443dce915c04977efefbe837e534eb5d29d9f6f2418f2a1b",
+    "expected": [
+      {
+        "topic": "total",
+        "category": "нарушение",
+        "basis": "specification:p3"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R6088",
+    "file": "R6088.txt",
+    "group": "explicit",
+    "sha256": "b86d33a0160006de61121fb374b7856b57e205470432af99c460381572db3130",
+    "expected": [
+      {
+        "topic": "payment",
+        "category": "нарушение",
+        "basis": "policy:p4"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R2797",
+    "file": "R2797.txt",
+    "group": "missing",
+    "sha256": "a85cc0118ae7b99ed16b55cb52cb400bafeb204769047321bc89564ee5e4532d",
+    "expected": [
+      {
+        "topic": "acceptance",
+        "category": "нарушение",
+        "basis": "policy:p8"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R8494",
+    "file": "R8494.txt",
+    "group": "supplier",
+    "sha256": "305caa485dd20bea501461f0941f5650d52b95301f8dbc5105986005844bfbf8",
+    "expected": [
+      {
+        "topic": "supplier",
+        "category": "нужны данные",
+        "basis": ""
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R5989",
+    "file": "R5989.txt",
+    "group": "conflicts",
+    "sha256": "635ff45a767ea74734d22653bbedcf8fce674b4b8da0b6e5cfc0e8561c34c29d",
+    "expected": [
+      {
+        "topic": "validity-conflict",
+        "category": "на согласование",
+        "basis": "contract"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R5043",
+    "file": "R5043.txt",
+    "group": "missing",
+    "sha256": "82f82dd5bdeebecf684985305bfa0ac3fa492d8e88cd5c4b18433b58b9ecf709",
+    "expected": [
+      {
+        "topic": "acceptance",
+        "category": "нарушение",
+        "basis": "policy:p8"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R9282",
+    "file": "R9282.txt",
+    "group": "conflicts",
+    "sha256": "e015b44640498611a9e684e26df50464a1640131da2ece50a7fb4201ee3017d2",
+    "expected": [
+      {
+        "topic": "bic-conflict",
+        "category": "на согласование",
+        "basis": "contract"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R6345",
+    "file": "R6345.txt",
+    "group": "supplier",
+    "sha256": "804e4ae906fed1294f8338fa4cab894833781546cbabe067fdee51495ff51e79",
+    "expected": [
+      {
+        "topic": "supplier",
+        "category": "нужны данные",
+        "basis": ""
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "R3108",
+    "file": "R3108.txt",
+    "group": "missing",
+    "sha256": "824b78f6e0eaae4cc2cbe4fd697fefa33bf58765d5044528075db0bb589b495a",
+    "expected": [
+      {
+        "topic": "acceptance",
+        "category": "нарушение",
+        "basis": "policy:p8"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  }
+]

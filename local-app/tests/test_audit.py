@@ -134,3 +134,37 @@ def test_same_value_different_regime_not_misreported(tmp_path):
     assert next(r for r in result['rule_checks'] if r['id']=='p3')['status']=='недостаточно данных'
     assert all(f['category']=='нужны данные' for f in result['findings'])
     assert len(result['findings'])==1
+
+
+def test_uncited_repeat_of_confirmed_status_keeps_local_proof(tmp_path):
+    store,t,kit=create(tmp_path,BASE,'gigachat')
+    class Model:
+        def response(self,model,history,*args):
+            context=json.loads(history[0]['content'])
+            assert context['checked_rules']['p3']['clause_id']=='p3'
+            result=demo_result(kit).model_dump()
+            result['rule_checks']=[dict(id='p3',status='соответствует',explanation='Неподтверждённое мнение')]
+            return reply('finish_review',{'result':result})
+    run_review(store,Model(),t['id'])
+    saved=store.task(t['id'])
+    row=saved['result']['rule_checks'][0]
+    assert saved['status']=='completed' and saved['steps']==1
+    assert row['evidence']['clause_id']=='p3' and 'Неподтверждённое мнение' not in row['explanation']
+    assert any(log['tool']=='verified_sources' for log in store.logs(t['id']))
+
+
+def test_reversed_internal_pair_keeps_verified_id(tmp_path):
+    store,t,kit=create(tmp_path,BASE+'\n8. Окончательный платёж 70%.','gigachat')
+    class Model:
+        def response(self,*args):
+            payload=demo_result(kit).model_dump()
+            issue=payload['findings'][0]
+            assert issue['id']=='schedule'
+            issue['id']='advance-2'
+            issue['contract'],issue['evidence'][0]=issue['evidence'][0],issue['contract']
+            issue['evidence'].append({'document_id':kit.contract['id'],'clause_id':'p2'})
+            return reply('finish_review',{'result':payload})
+    run_review(store,Model(),t['id'])
+    saved=store.task(t['id'])
+    assert saved['status']=='completed'
+    assert [f['id'] for f in saved['result']['findings']]==['schedule']

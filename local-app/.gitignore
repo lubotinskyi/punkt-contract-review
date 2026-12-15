@@ -7,3 +7,5 @@ reports/local-*
 node_modules/
 
 reports/stage1-*/gigachat-results.json
+examples/benchmark/control/
+reports/benchmark-private/

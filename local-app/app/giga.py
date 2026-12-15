@@ -86,7 +86,15 @@ class GigaChat:
         functions = [{key: tool[key] for key in ('name', 'description', 'parameters')} for tool in tools]
         # Reserve input space before each request, including the tool definitions.
         estimate = len(json.dumps([messages, functions], ensure_ascii=False)) // 2 + 64
-        available = min(4096, budget - estimate)
+        # Reserve more output only for large matrices. A long unstructured reply is expensive.
+        first=next((m.get('content','') for m in messages if m.get('role')=='user'),'')
+        try:
+            packet=json.loads(first)
+        except (ValueError,TypeError):
+            packet={}
+        rule_count=len(packet.get('rules',{})) if isinstance(packet,dict) else 0
+        count=len(packet.get('contract_outline',[])) if isinstance(packet,dict) else 0
+        available=min(4096,1200+65*rule_count+5*count,budget-estimate)
         if available < 128:
             raise ValueError('Недостаточно бюджета токенов для следующего шага.')
         data = self.api('POST', 'chat/completions', json={'model': model, 'messages': messages,

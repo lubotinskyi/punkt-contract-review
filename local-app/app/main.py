@@ -146,6 +146,8 @@ def create_app(data_dir=None,oauth_client=None):
         def change(t,c):
             if t['status']!='completed' or not t['result']:raise ValueError('Проверка ещё не завершена')
             if body.revision!=t['revision']:raise ValueError('Версия изменилась. Обновите страницу.')
+            if {f['id'] for f in t['result']['findings']} - {f.id for f in body.findings}:
+                raise ValueError('Не все замечания переданы. Отклоните лишние явно или обновите страницу.')
             result=ReviewResult.model_validate({**t['result'],'findings':[f.model_dump() for f in body.findings]})
             kit=Toolkit(store,t['request']);validation=validate_result(result,kit.docs,kit.contract)
             if not validation['valid']:raise ValueError('; '.join(validation['errors']))
