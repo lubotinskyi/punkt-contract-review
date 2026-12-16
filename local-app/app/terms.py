@@ -31,7 +31,7 @@ WORD_AMOUNT = rf'{WORD}(?:\s+{WORD}){{0,14}}'
 DIGITS = r'(?:\d{1,3}(?:\s\d{3}){1,5}|\d{1,18})(?:[,.]\d{1,6})?'
 AMOUNT = rf'(?<![\w.,])(?:{DIGITS}|{WORD_AMOUNT})(?!\w)'
 MONTHS = 'января февраля марта апреля мая июня июля августа сентября октября ноября декабря'.split()
-DATE = re.compile(r'\b(?:\d{1,2}[./-]\d{1,2}[./-]\d{4}|\d{4}-\d\d-\d\d|\d{1,2}\s+(?:'+
+DATE = re.compile(r'(?<!\w)(?:\d{1,2}[./-]\d{1,2}[./-]\d{4}|\d{4}-\d\d-\d\d|[«„“"]?\d{1,2}[»“”"]?\s+(?:'+
                   '|'.join(MONTHS)+r')\s+\d{4})\b')
 
 
@@ -50,7 +50,7 @@ def number(text):
 
 
 def parse_date(text):
-    day,month,year = re.split(r'[./\s-]+', text)
+    day,month,year = re.split(r'[./\s»“”"-]+', text.lstrip('«„“"'))
     if len(day)==4:
         day,year = year,day
     try:
@@ -207,7 +207,9 @@ def clause_facts(clause):
         lot = scope(phrase)
         if EXCEPTION.search(phrase):
             lot += ':исключение'
+        date_ends=set()
         for m in DATE.finditer(phrase):
+            date_ends.add(m.end())
             prefix = phrase[:m.start()]
             key = temporal_subject(prefix)
             if re.fullmatch(r'\s*(?:\d+[.)]\s+)?договор(?: поставки)?\s*(?:№\s*\S+\s*)?от\s*',prefix):
@@ -225,6 +227,9 @@ def clause_facts(clause):
             if key:
                 yield Fact(key,'6','мес.',cid,event(phrase),lot,segment.start()+m.start())
         for m in MEASURE.finditer(phrase):
+            # In «15 декабря 2026 года» the year is part of the date, even if the date is invalid.
+            if m.end('n') in date_ends:
+                continue
             prefix, suffix = phrase[:m.start()], phrase[m.end():]
             if heading and segment.start()>=heading.end() and not re.search(r'[.;]',text[heading.end():segment.start()]):
                 prefix=heading[1]+' '+prefix

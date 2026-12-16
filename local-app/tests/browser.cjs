@@ -33,6 +33,7 @@ const path=require('path');
  await page.selectOption('#mode','demo');
  await page.selectOption('#specification_id',sample.specification);
  await page.selectOption('#supplier_id',sample.suppliers);
+ if(process.env.PUNKT_SCREENSHOTS)await page.locator('#workspace').screenshot({path:path.join(process.env.PUNKT_SCREENSHOTS,'documents.png'),animations:'disabled'});
  await page.click('#reviewform button[type=submit]');
  await page.waitForFunction(()=>document.querySelectorAll('.finding').length===5&&!document.querySelector('.finding [data-decision-choice]').disabled,null,{timeout:40000});
  if(await page.locator('#resume').isVisible())throw new Error('Resume should be hidden for completed tasks');
@@ -40,6 +41,11 @@ const path=require('path');
  assert.equal(await page.locator('#send').isDisabled(),true);
  assert.equal(await page.locator('#count-findings').innerText(),'5');
  await page.waitForFunction(()=>document.querySelector('#supplier-status').textContent.includes('найден в справочнике'));
+ if(process.env.PUNKT_SCREENSHOTS){
+  await page.locator('#review').evaluate(n=>n.scrollIntoView({behavior:'instant'}));
+  await page.screenshot({path:path.join(process.env.PUNKT_SCREENSHOTS,'first-report.png'),animations:'disabled'});
+  await page.locator('.finding').first().screenshot({path:path.join(process.env.PUNKT_SCREENSHOTS,'first-card.png'),animations:'disabled'});
+ }
  await page.click('#tab-logs');
  assert.equal(await page.locator('#panel-logs').isVisible(),true);
  assert.equal(await page.locator('#logs code').filter({hasText:'check_numbers'}).count(),1);
@@ -191,6 +197,7 @@ const path=require('path');
  const dateCard=page.locator('[data-finding="delivery-conflict-p1-p2"]');
  await dateCard.waitFor({timeout:20000});
  assert.equal(await dateCard.locator('blockquote').count(),2);
+ assert.doesNotMatch(await page.locator('#review').innerText(),/24312 мес/);
  for(const id of ['p1','p2']){
   await page.locator('#clause-'+id+' .clause-jump').click();
   await dateCard.locator('.source-link').nth(id==='p1'?0:1).click();

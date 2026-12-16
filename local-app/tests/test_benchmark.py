@@ -64,3 +64,25 @@ def test_partial_report_is_marked_and_does_not_publish_logs(tmp_path):
     text=path.read_text('utf8')
     assert 'Неполный прогон' in text and '1 из 36' in text and '101–400' in text
     assert 'private comment' not in text and 'fixed' in text
+
+
+def test_original_corpus_runs_one_case_without_writing_to_examples(tmp_path):
+    import json
+    from evaluate import evaluate
+    summary=evaluate(case_ids=['case-11'],report_dir=tmp_path)
+    assert (summary['cases'],summary['completed'],summary['tp'],summary['fp'],summary['fn'])==(1,1,1,0,0)
+    assert summary['tokens']==0 and summary['median_seconds']>=0
+    data=json.loads((tmp_path/'demo-results.json').read_text('utf8'))
+    assert data['cases'][0]['observed']=={'delivery':'нарушение'}
+    assert data['summary']==summary and (tmp_path/'demo-report.md').exists()
+
+
+def test_original_corpus_rejects_nonexistent_cases_and_exhausted_budget(tmp_path,monkeypatch):
+    import pytest
+    from evaluate import GigaChat, evaluate
+    with pytest.raises(ValueError,match='неизвестный кейс'):
+        evaluate(case_ids=['case-01'],report_dir=tmp_path)
+    monkeypatch.setattr(GigaChat,'configured',lambda self:True)
+    with pytest.raises(RuntimeError,match='лимит'):
+        evaluate('gigachat','test',case_ids=['case-11'],report_dir=tmp_path,token_cap=100)
+    assert not list(tmp_path.iterdir())

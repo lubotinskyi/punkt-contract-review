@@ -107,3 +107,36 @@ def test_deferred_subject_and_long_paragraph():
 def test_distinct_mentions_in_one_paragraph():
     result=list(conflicts(doc('Срок поставки до 10.02.2027. Поставка до 20.02.2027.')))
     assert len(result)==1 and '20.02.2027' in result[0]['explanation']
+
+
+@pytest.mark.parametrize('clause,expected',[
+    ('Поставка до 15 декабря 2026 года.',[('delivery','2026-12-15','дата')]),
+    ('Оплата до «07» апреля 2027 года.',[('payment','2027-04-07','дата')]),
+    ('Гарантия до 1 марта 2028 года.',[('warranty','2028-03-01','дата')]),
+    ('Гарантия два года с 12 июня 2027 года.',[('warranty','2027-06-12','дата'),('warranty','24','мес.')]),
+    ('Поставка до 31 февраля 2027 года.',[]),
+    ('Срок поставки до 15 декабря 2026 года в течение 12 дней с даты заключения.',
+     [('delivery','2026-12-15','дата'),('delivery','12','дн.')]),
+])
+def test_calendar_year_is_not_a_duration(clause,expected):
+    from app.terms import facts
+    assert [(f.key,f.value,f.unit) for f in facts(doc(clause))]==expected
+
+
+def test_two_dates_example_preserves_both_sources_and_no_spurious_duration(tmp_path):
+    from pathlib import Path
+    from app.agent import run_review
+    from benchmark import default_documents
+    store=Store(tmp_path)
+    docs=default_documents(store)
+    sample=Path(__file__).resolve().parents[1]/'defense/two-dates.txt'
+    docs['contract']=store.put_document(doc(sample.read_text('utf8')))
+    data={('supplier' if k=='suppliers' else k)+'_id':d['id'] for k,d in docs.items()}
+    job=store.create(dict(data,mode='demo',model='',title='Две даты',max_steps=8,max_tokens=36000))
+    run_review(store,None,job['id'])
+    saved=store.task(job['id'])
+    assert saved['status']=='completed'
+    [item]=saved['result']['findings']
+    assert item['category']=='на согласование'
+    assert item['contract']['quote']=='2. Поставка до 15 декабря 2026 года.'
+    assert item['evidence'][0]['quote']=='8. Срок поставки до 21.12.2026.'

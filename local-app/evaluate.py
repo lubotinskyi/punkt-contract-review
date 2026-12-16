@@ -4,6 +4,8 @@ import os
 import re
 import json
 import tempfile
+import time
+from statistics import median
 from pathlib import Path
 from app.storage import Store
 from app.documents import parse_document,validate_result
@@ -39,10 +41,12 @@ def build_cases():
     ]
     return cases
 
-def evaluate(mode='demo',model='',split='test', case_ids=(), report_dir=None):
-    cases=build_cases();dataset=ROOT/'examples/evaluation';dataset.mkdir(exist_ok=True)
-    for case in cases:(dataset/(case['id']+'.txt')).write_text(case['text'],encoding='utf-8')
-    (dataset/'labels.json').write_text(json.dumps(cases,ensure_ascii=False,indent=2),encoding='utf-8')
+def evaluate(mode='demo',model='',split='test', case_ids=(), report_dir=None, token_cap=500000):
+    cases=build_cases()
+    dataset=ROOT/'examples/evaluation'
+    if (json.loads((dataset/'labels.json').read_text('utf8'))!=cases or any(
+            (dataset/(case['id']+'.txt')).read_text('utf8')!=case['text'] for case in cases)):
+        raise ValueError('Набор договоров или эталоны изменились. Проверьте examples/evaluation.')
     reports=Path(report_dir) if report_dir else ROOT/'reports';reports.mkdir(parents=True,exist_ok=True)
     results=[]
     if mode not in ('demo', 'gigachat'):
@@ -61,14 +65,27 @@ def evaluate(mode='demo',model='',split='test', case_ids=(), report_dir=None):
         if set(case_ids) - {case['id'] for case in selected}:
             raise ValueError('Указан неизвестный кейс для выбранного набора')
         for case in selected:
+            if auth and token_cap<5000:
+                raise RuntimeError('Остановлено по лимиту. Результаты обработанных дел сохранены в локальном JSON.')
+            started=time.monotonic()
             d=store.put_document(parse_document(case['id']+'.txt',case['text'].encode(),'contract'))
-            request={'title':case['id'],'contract_id':d['id'],'template_id':ids['template'],'policy_id':ids['policy'],'specification_id':ids['specification'],'supplier_id':ids['suppliers'],'mode':mode,'model':model,'max_steps':18,'max_tokens':DEFAULT_REVIEW_TOKENS if auth else 65000}
+            request={'title':case['id'],'contract_id':d['id'],'template_id':ids['template'],'policy_id':ids['policy'],'specification_id':ids['specification'],'supplier_id':ids['suppliers'],'mode':mode,'model':model,'max_steps':18,'max_tokens':min(DEFAULT_REVIEW_TOKENS,token_cap) if auth else 65000}
             t=store.create(request);run_review(store,auth,t['id']);t=store.task(t['id'])
+            elapsed=round(time.monotonic()-started,3)
+            token_cap-=t['tokens']
             observed={}
             for f in ((t.get('result') or {}).get('findings',[]) if t['status']=='completed' else []):
                 if f['category']!='допустимо':observed[f['id']]=f['category']
             results.append({'case':case['id'], 'expected':case['expected'], 'observed':observed,
-                            'status':t['status'], 'error':t['error'], 'logs':store.logs(t['id'])})
+                            'status':t['status'], 'error':t['error'], 'logs':store.logs(t['id']),
+                            'tokens':t['tokens'],'seconds':elapsed,'steps':t['steps']})
+            if auth:
+                (reports/f'{mode}-results.json').write_text(json.dumps({'partial':True,'cases':results},
+                    ensure_ascii=False,indent=2),encoding='utf-8')
+                print(case['id'],t['status'],elapsed,t['tokens'],flush=True)
+                if (re.search(r'HTTP (?:401|402|403|429)',t['error'] or '')
+                        or len(results)>=3 and all(r['status']!='completed' for r in results[-3:])):
+                    raise RuntimeError('Остановлено после ошибки доступа, лимита или трёх сбоев. Данные сохранены.')
     return write_reports(reports, mode, model, split, results)
 
 
@@ -93,6 +110,9 @@ def write_reports(reports, mode, model, split, results):
             failures.append(entry)
     precision=tp/(tp+fp) if tp+fp else 0;recall=tp/(tp+fn) if tp+fn else 0
     summary={'mode':mode,'model':model,'split':split,'cases':len(results),'precision':round(precision,4),'recall':round(recall,4),'f1':round(2*precision*recall/(precision+recall),4) if precision+recall else 0,'category_accuracy_on_matched':round(correct_categories/tp,4) if tp else 0,'failed_cases':len(failures),'interrupted_cases':sum(e['status']=='interrupted' for e in results)}
+    summary.update(tp=tp,fp=fp,fn=fn,completed=sum(r['status']=='completed' for r in results),
+                   tokens=sum(r['tokens'] for r in results),steps=sum(r['steps'] for r in results),
+                   median_seconds=round(median(r['seconds'] for r in results),2))
     (reports/f'{mode}-results.json').write_text(json.dumps({'summary':summary,'cases':results},ensure_ascii=False,indent=2),encoding='utf-8')
     report=['# Оценка проверки договоров','',f'Режим: **{mode}**. Набор: {split}.','',
             'Прерванные проверки не получают зачёт за частичный результат. Эталоны синтетические.', '',
@@ -124,6 +144,6 @@ def write_reports(reports, mode, model, split, results):
     return summary
 
 if __name__=='__main__':
-    parser=argparse.ArgumentParser();parser.add_argument('--mode',choices=['demo','gigachat'],default='demo');parser.add_argument('--model',default='');parser.add_argument('--split',choices=['dev','test'],default='test');parser.add_argument('--case', action='append', default=[]);parser.add_argument('--report-dir');args=parser.parse_args()
+    parser=argparse.ArgumentParser();parser.add_argument('--mode',choices=['demo','gigachat'],default='demo');parser.add_argument('--model',default='');parser.add_argument('--split',choices=['dev','test'],default='test');parser.add_argument('--case', action='append', default=[]);parser.add_argument('--report-dir');parser.add_argument('--token-cap',type=int,default=500000);args=parser.parse_args()
     if args.mode=='gigachat' and not args.model:parser.error('--model обязателен для GigaChat')
-    evaluate(args.mode,args.model,args.split,args.case,args.report_dir)
+    evaluate(args.mode,args.model,args.split,args.case,args.report_dir,args.token_cap)

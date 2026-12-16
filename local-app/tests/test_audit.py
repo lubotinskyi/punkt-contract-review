@@ -339,3 +339,120 @@ def test_exact_calculation_id_preserves_only_checked_basis(tmp_path,which):
     [finding]=saved['result']['findings']
     assert finding['id']=='spec-row-p2'
     assert [r['clause_id'] for r in finding['evidence']]==['p2']
+
+
+
+@pytest.mark.parametrize('bad_anchor',[False,True])
+def test_one_missing_start_request_for_multiple_shipments(tmp_path,bad_anchor):
+    text=BASE+'\n8. Первая партия передаётся до 07.11.2027.\n9. Вторая партия передаётся до 11.11.2027.'
+    store,t,kit=create(tmp_path,text,'gigachat')
+    class Model:
+        def response(self,*args):
+            payload=demo_result(kit).model_dump()
+            request=payload['findings'][0]
+            other=dict(document_id=kit.contract['id'],clause_id='p90' if bad_anchor else 'p10')
+            request['evidence'].append(request['contract'].copy())
+            payload['findings'].append(dict(request,id='obligation',contract=other,evidence=[other],
+                explanation='Без даты подписания договора срок поставки нельзя подтвердить.'))
+            return reply('finish_review',{'result':payload})
+    run_review(store,Model(),t['id'])
+    saved=store.task(t['id'])
+    assert saved['status']==('interrupted' if bad_anchor else 'completed')
+    if not bad_anchor:
+        assert saved['steps']==1
+        [item]=saved['result']['findings']
+        assert item['category']=='нужны данные'
+        assert '07.11.2027' in item['explanation'] and '11.11.2027' in item['explanation']
+        assert [ref['document_id'] for ref in item['evidence']]==[kit.policy['id']]
+
+
+
+def test_template_support_for_same_payment_is_not_a_second_issue(tmp_path):
+    store,t,kit=create(tmp_path,BASE.replace('Оплата 30','Оплата 55'),'gigachat')
+    class Model:
+        def response(self,*args):
+            payload=demo_result(kit).model_dump()
+            issue=payload['findings'][0]
+            issue['evidence'].append(dict(document_id=kit.template['id'],clause_id='p5'))
+            return reply('finish_review',{'result':payload})
+    run_review(store,Model(),t['id'])
+    saved=store.task(t['id'])
+    assert saved['status']=='completed'
+    [item]=saved['result']['findings']
+    assert item['id']=='payment'
+    assert [r['document_id'] for r in item['evidence']]==[kit.policy['id'],kit.template['id']]
+
+
+def test_unknown_inn_with_directory_citation_is_one_request(tmp_path):
+    store,t,kit=create(tmp_path,BASE.replace('7707083893','7707083894'),'gigachat')
+    class Model:
+        def response(self,*args):
+            payload=demo_result(kit).model_dump()
+            payload['findings']=[dict(id='supplier',category='нужны данные',title='Проверить ИНН поставщика',
+                explanation='ИНН поставщика не найден в справочнике.',contract=dict(document_id=kit.contract['id'],clause_id='p2'),
+                evidence=[dict(document_id=t['request']['supplier_id'],clause_id='p1')])]
+            return reply('finish_review',{'result':payload})
+    run_review(store,Model(),t['id'])
+    saved=store.task(t['id'])
+    assert saved['status']=='completed'
+    [item]=saved['result']['findings']
+    assert item['id']=='supplier' and item['category']=='нужны данные' and item['contract']['clause_id']=='p2'
+    assert not item['evidence']  # A directory header is not a matching supplier.
+
+
+@pytest.mark.parametrize('bad',[None,'foreign','missing_clause','unknown_basis'])
+def test_model_can_reference_only_the_current_contract_by_clause(tmp_path,bad):
+    text=BASE+'\n8. Документы для оплаты передаются один раз в квартал.'
+    store,t,kit=create(tmp_path,text,'gigachat','9. Реестр документов по оплате направляется ежемесячно.')
+    class Model:
+        def response(self,model,history,tools,*args):
+            payload=demo_result(kit).model_dump()
+            ref=dict(clause_id='p90' if bad=='missing_clause' else 'p9')
+            if bad=='foreign':
+                ref['document_id']='wrong-contract'
+            basis=dict(document_id=kit.policy['id'],clause_id='p99' if bad=='unknown_basis' else 'p11')
+            payload['findings']=[dict(id='obligation',category='нарушение',title='Периодичность отправки реестра',
+                explanation='Реестр передаётся реже, чем требуется.',contract=ref,evidence=[basis])]
+            return reply('finish_review',{'result':payload})
+    run_review(store,Model(),t['id'])
+    saved=store.task(t['id'])
+    if bad:
+        assert saved['status']=='interrupted' and saved['steps']==3
+        assert 'Field required' not in saved['error']
+        assert ('основания' if bad=='unknown_basis' else 'договора') in saved['error']
+        assert saved['diagnostic']['locations'][0]['name']=='Периодичность отправки реестра'
+        assert not any(f['id']=='obligation' for f in saved['result']['findings'])
+    else:
+        assert saved['status']=='completed' and saved['steps']==1
+        [item]=saved['result']['findings']
+        assert item['contract']==dict(document_id=kit.contract['id'],clause_id='p9',quote=text.splitlines()[-1])
+        assert item['evidence'][0]['clause_id']=='p11'
+
+
+@pytest.mark.parametrize('kind',['self','both','foreign_clause','new_issue'])
+def test_confirmed_payment_cannot_be_replaced_by_a_self_citation(tmp_path,kind):
+    store,t,kit=create(tmp_path,BASE.replace('Оплата 30','Оплата 40'),'gigachat')
+    class Model:
+        def response(self,*args):
+            payload=demo_result(kit).model_dump()
+            issue=payload['findings'][0]
+            assert issue['id']=='payment'
+            ref=issue['contract'].copy()
+            if kind=='new_issue':
+                issue['id']='obligation'
+            if kind=='foreign_clause':
+                ref['clause_id']='p99'
+            issue['evidence']=([*issue['evidence'],ref] if kind=='both' else [ref])
+            issue['explanation']='Модель подменила обоснование.'
+            issue['contract'].pop('document_id')
+            return reply('finish_review',{'result':payload})
+    run_review(store,Model(),t['id'])
+    saved=store.task(t['id'])
+    same=kind in ('self','both')
+    assert saved['status']==('completed' if same else 'interrupted')
+    assert saved['steps']==(1 if same else 3)
+    [item]=saved['result']['findings']
+    assert item['id']=='payment' and 'подменила' not in item['explanation']
+    assert [r['document_id'] for r in item['evidence']]==[kit.policy['id']]
+    if same:
+        assert any(l['tool']=='verified_sources' for l in store.logs(t['id']))
