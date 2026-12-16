@@ -2,16 +2,54 @@ name: Local app tests
 on: [push, pull_request]
 permissions:
   contents: read
+defaults:
+  run:
+    working-directory: local-app
 jobs:
-  pytest:
+  windows:
     runs-on: windows-latest
-    defaults:
-      run:
-        working-directory: local-app
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install -r requirements-lock.txt
-      - run: python -m pytest -q
+          cache: pip
+          cache-dependency-path: local-app/requirements-lock.txt
+      - name: First launch and export gates
+        run: |
+          $env:PUNKT_PYTHON = (Get-Command python).Source
+          .\start.bat --smoke
+      - name: Test rules, API, files, concurrency and key protection
+        run: .\.venv\Scripts\python.exe -X utf8 -m pytest -q
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts --no-fund --no-audit
+      - name: Test the workflow in Chrome
+        run: |
+          $env:CHROME_PATH = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
+          .\.venv\Scripts\python.exe -X utf8 tests/run_browser.py
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and verify startup
+        run: |
+          docker compose config --quiet
+          docker compose up --wait --wait-timeout 120 --build
+          python3 tests/smoke.py http://127.0.0.1:8000
+      - name: Check image contents and local Russian OCR
+        run: |
+          docker compose exec -T review python -c "from pathlib import Path; import os; assert os.getuid()!=0 and len(list(Path('examples').iterdir()))==6 and not Path('web/project-overview.html').exists()"
+          docker compose exec -T -e PUNKT_TEST_OCR=1 review python -c "import sys; exec(sys.stdin.read()); test_real_scan()" < tests/test_readers.py
+      - name: Verify that the approved version survives restart
+        run: |
+          docker compose restart review
+          docker compose up --wait --wait-timeout 120
+          python3 -c "import json,urllib.request; rows=json.load(urllib.request.urlopen('http://127.0.0.1:8000/api/tasks')); assert len(rows)==1 and rows[0]['approved'] and rows[0]['accepted']==1"
+      - if: failure()
+        run: docker compose logs --tail=80 review
+      - if: always()
+        run: docker compose down

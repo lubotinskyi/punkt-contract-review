@@ -9,3 +9,14 @@ node_modules/
 reports/stage1-*/gigachat-results.json
 examples/benchmark/control/
 reports/benchmark-private/
+
+*.dpapi
+*.sqlite*
+reports/**/gigachat-results.json
+reports/**/mixed-live.json
+reports/**/mixed-local.json
+reports/**/dev-live.json
+reports/**/dev-local.json
+reports/**/control-live.json
+reports/**/control-local.json
+reports/**/demo-results.json

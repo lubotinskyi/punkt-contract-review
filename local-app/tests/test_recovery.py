@@ -100,3 +100,67 @@ def test_catalog_cache_does_not_repeat_network_call(tmp_path):
     assert client.models()==client.models() and len(calls)==1
     client.catalog_until=0
     assert client.models() and len(calls)==2
+
+
+
+def test_full_coverage_does_not_count_truncated_or_repeated_ids(tmp_path):
+    text=BASE+'\n8. '+('Порядок осмотра. '*2050)
+    store,t,kit=create(tmp_path,text,'gigachat')
+    class Model:
+        def response(self,*args):
+            return reply('finish_review',{'result':dict(summary='Итог',limitations=[],rule_checks=[],
+                reviewed_clause_ids=['p1','p1','p9'],findings=[])})
+    run_review(store,Model(),t['id'])
+    saved=store.task(t['id'])
+    assert saved['status']=='completed'
+    assert saved['result']['reviewed_clause_ids']==['p1']
+    audit=next(row['result'] for row in store.logs(t['id']) if row['tool']=='review_coverage')
+    assert audit['confirmed']==1 and audit['total']==9 and audit['partial']==['p9']
+    assert len(audit['unconfirmed'])==8 and 'p9' in audit['unconfirmed']
+
+
+def test_transport_does_not_echo_key_or_network_detail(tmp_path,monkeypatch):
+    from app.giga import GigaChat
+    import httpx,pytest
+    monkeypatch.setenv('GIGACHAT_CREDENTIALS','fake-secret')
+    def handler(request):
+        raise httpx.ConnectError("network detail fake-secret")
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(ValueError,match='ConnectError') as error:
+            GigaChat(tmp_path,client).models()
+        assert 'fake-secret' not in str(error.value)
+
+
+
+def test_full_json_fallback_passes_the_same_gate(tmp_path):
+    import json
+    from app.giga import GigaChat
+    store,t,kit=create(tmp_path,BASE.replace('Поставка 30','Поставка 50'),'gigachat')
+    client=GigaChat(tmp_path,object())
+    result=dict(summary='Итог',findings=[],rule_checks=[],limitations=[],reviewed_clause_ids=['p1'])
+    def respond(method,path,**kwargs):
+        return {'choices':[{'message':{'content':json.dumps({'result':result})},'finish_reason':'stop'}],
+                'usage':{'total_tokens':423}}
+    client.api=respond
+    run_review(store,client,t['id'])
+    saved=store.task(t['id'])
+    assert saved['status']=='completed' and saved['steps']==1
+    assert [f['id'] for f in saved['result']['findings']]==['delivery']
+    assert saved['result']['findings'][0]['decision']=='pending' and not store.approved(saved)
+    assert next(row for row in store.logs(t['id']) if row['tool']=='llm')['result']['json_recovered']
+    result['reviewed_clause_ids']=['p999']
+    bad=store.create(t['request'])
+    run_review(store,client,bad['id'])
+    stopped=store.task(bad['id'])
+    assert stopped['status']=='interrupted' and stopped['steps']==3 and not store.approved(stopped)
+
+
+def test_partial_or_mixed_text_cannot_replace_validation(tmp_path):
+    import json
+    from app.giga import GigaChat
+    client=GigaChat(tmp_path,object())
+    payload=json.dumps(dict(summary='Готово',findings=[],rule_checks=[],limitations=[],reviewed_clause_ids=[]))
+    for content,reason in [(payload,'length'),('Текст\n'+payload,'stop'),('{"result":{}}','stop')]:
+        client.api=lambda *args,**kwargs:{'choices':[{'message':{'content':content},'finish_reason':reason}]}
+        res=client.response('test',[],[dict(name='finish_review',description='final',parameters={})],'',5000)
+        assert not res['json_recovered'] and not any(o.get('type')=='function_call' for o in res['output'])

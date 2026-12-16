@@ -1,5 +1,6 @@
 """Document-derived comparisons and arithmetic. Never assume a tax rate or exchange rate."""
 from collections import defaultdict
+from datetime import date
 from decimal import Decimal, ROUND_HALF_UP
 import re
 
@@ -29,11 +30,22 @@ def amounts(document):
     return values
 
 
-def compare(key, observed, limits, *, exact=False):
+def compare(key, observed, limits, *, exact=False, signing=()):
     row = {'field':key,'label':LABELS[key],'status':'unresolved','observed':observed,'limits':limits}
     if len(observed)!=1 or len(limits)!=1:
         return dict(row,reason='Нет однозначной пары значений')
     a,b=observed[0],limits[0]
+    if (key in ('delivery','payment') and a['unit']=='дата' and b['unit']=='кал. дн.'
+            and b['event']=='подписания' and ':начало' not in a['scope'] and not exact):
+        if len(signing)!=1:
+            return dict(row,missing_signing=True,reason='Нет однозначной даты подписания договора. Срок в днях проверить нельзя.')
+        start=date.fromisoformat(next(iter(signing)))
+        days=(date.fromisoformat(a['value'])-start).days
+        if days<0:
+            return dict(row,reason=f"Срок наступает раньше даты подписания {start:%d.%m.%Y}. Проверьте даты.")
+        interval=dict(a,value=str(days),unit='кал. дн.',event=b['event'])
+        check=compare(key,[interval],limits)
+        return dict(check,observed=observed,calendar=f"От даты подписания {start:%d.%m.%Y} до указанного срока — {days} кал. дн.")
     if a['unit']!=b['unit']:
         if a['unit'] in MONEY and b['unit'] in MONEY:
             return dict(row,status='mismatch',field='currency',label=LABELS['currency'],
@@ -69,16 +81,21 @@ def compare(key, observed, limits, *, exact=False):
 
 def numeric_checks(contract,policy,spec=None):
     observed,limits,table=amounts(contract),amounts(policy),amounts(spec)
+    signing={f.value for f in facts(contract) if f.key=='signing' and f.unit=='дата' and not f.scope}
     checks=[]
     for key in CORE+ADDITIONAL:
         norm=table[key] if key=='total' and spec else limits[key]
         if key in CORE or (observed[key] and norm):
-            checks.append(compare(key,observed[key],norm))
+            checks.append(compare(key,observed[key],norm,signing=signing))
             if len(observed[key])>1 and len(norm)==1:
+                request=None
                 for i,item in enumerate(observed[key],1):
-                    individual=compare(key,[item],norm)
-                    if individual['status']=='ok':
-                        continue
+                    individual=compare(key,[item],norm,signing=signing)
+                    if individual.get('missing_signing'):
+                        if request:
+                            request.setdefault('other_dates',[]).append(item)
+                            continue
+                        request=individual
                     if key=='warranty' and item['unit']==norm[0]['unit']=='мес.' and Decimal(item['value'])<Decimal(norm[0]['value']) and 'не менее' in norm[0]['source']['quote'].lower():
                         individual.update(status='mismatch',category='нарушение')
                     individual['field']=f'{key}-{i}'
@@ -107,6 +124,8 @@ def display(entry):
 
 def proposed_clause(row, limit):
     """Use only the comparator, event and units established by the source."""
+    if row.get('missing_signing'):
+        return 'Уточнить дату подписания договора и сверить с ней все указанные сроки.'
     if row.get('reason'):
         return 'Уточнить условие и согласовать единицы и порядок расчёта.'
     key = row['field'].split('-')[0]
@@ -140,9 +159,11 @@ def numeric_finding(row):
     if 'spec_source' in row:
         sources.append(row['spec_source'])
     title=row['label']+(' · сверка со спецификацией' if row['field'].startswith('spec-') else '')
-    reason=row.get('reason','')
+    reason=row.get('calendar','')+' '+row.get('reason','')
+    values=list(dict.fromkeys(display(x) for x in [a,*row.get('other_dates',[])]))
+    dates=', '.join(values[:20])+(f' и ещё {len(values)-20}' if len(values)>20 else '')
     return dict(id=row['field'],title=title,category=row.get('category','нужны данные'),
-                explanation=f"В договоре — {display(a)}, в основании — {display(b).rstrip('.')}. {reason}".strip(),
+                explanation=f"В договоре — {dates}, в основании — {display(b).rstrip('.')}. {reason.strip()}".strip(),
                 contract=a['source'],evidence=sources,
                 suggestion=proposed_clause(row,b))
 
@@ -191,7 +212,69 @@ def arithmetic(contract,policy,spec,other_policies=()):
         yield from spec_findings(contract,spec,contract_amounts['total'])
 
 
+def direct_duties(contract,policy):
+    """Match only explicit opposing terms. Silence, exceptions and ambiguous roles need review."""
+    documents=r'сертификат|паспорт|декларац|инструкци|руководств'
+    consent=r'(?:без|не запрашивая|без получения) (?:согласия|разрешения|согласования) (?:покупател|заказчик)'
+    emitted=set()
+    for rule in policy['clauses']:
+        for norm in re.finditer(r'[^.;!?\n]+',rule['text'].lower().replace('ё','е')):
+            n=norm[0]
+            if (not re.search(r'обязан|обязател|долж|запреще|не допуска',n)
+                    or re.search(r'не (?:обязан|долж|требу)|если|при условии|по запросу|кроме|исключени|по согласованию',n)):
+                continue
+            doc=re.search(documents,n)
+            kinds=[]
+            if (doc and 'поставщик' in n and re.search(r'переда|предостав|выда',n)
+                    and re.search(r'(?:вместе|одновременно) с (?:товар|оборудован)|при (?:поставке|отгрузке)',n)):
+                kinds.append('accompany')
+            if ('тар' in n and re.search(r'выв(?:оз|езти)|возврат',n)
+                    and re.search(r'за счет поставщика|поставщик\w* [^.;]{0,40}за свой счет',n)):
+                kinds.append('packaging')
+            if re.search(r'инструкци|руководств',n) and 'на русском языке' in n and 'поставщик' in n:
+                kinds.append('language')
+            if 'перевозчик' in n and re.search(consent,n) and re.search(r'запрет|запрещ|не допуска',n):
+                kinds.append('carrier')
+            for kind in kinds:
+                for clause in contract['clauses']:
+                    for part in re.finditer(r'[^.;!?\n]+',clause['text'].lower().replace('ё','е')):
+                        t=part[0]
+                        if re.search(r'дубликат|копи[яию]|если|за исключением|не (?:вправе|может|допуска|обязан|несет|оплачива)|запрещ',t):
+                            continue
+                        if kind=='accompany' and doc[0] in t and re.search(
+                                r'(?<!не )(?:только|исключительно) по (?:\w+ ){0,3}запросу',t):
+                            title='Документ выдают только по запросу'
+                            reason='Положение требует передать документ вместе с товаром. Договор ставит выдачу в зависимость от запроса.'
+                            action='Передать обязательный документ вместе с товаром без отдельного запроса.'
+                        elif (kind=='packaging' and re.search(r'(вывоз|возврат)\w* (?:оборотн\w+ )?тары',t)
+                              and re.search(r'(?:оплачивает|несет) (?:покупатель|заказчик)|за счет (?:покупателя|заказчика)',t)):
+                            title='Расходы на возврат тары'
+                            reason='По договору возврат тары оплачивает покупатель. Положение возлагает расходы на поставщика.'
+                            action='Поставщик вывозит возвратную тару за свой счёт.'
+                        elif (kind=='language' and re.search(r'инструкци|руководств',t)
+                              and re.search(r'(?<!не )(?:только|исключительно) на \w+ языке',t) and 'русск' not in t):
+                            title='Язык документации'
+                            reason='Договор предусматривает документацию только на иностранном языке. Положение требует русскую версию.'
+                            action='Поставщик передаёт покупателю инструкцию на русском языке.'
+                        elif (kind=='carrier' and 'перевозчик' in t and re.search(consent,t)
+                              and re.search(r'поставщик\w* (?:вправе|может|имеет право)',t)):
+                            title='Привлечение перевозчика'
+                            reason='Договор разрешает привлекать перевозчика без согласия покупателя, хотя положение требует согласия.'
+                            action='Поставщик привлекает стороннего перевозчика с предварительного согласия покупателя.'
+                        else:
+                            continue
+                        key=f'{kind}-{rule["id"]}-{clause["id"]}'
+                        if key in emitted:
+                            break
+                        emitted.add(key)
+                        yield notice(key,title,
+                            reference(contract,clause,part.start()),reason,[reference(policy,rule,norm.start())],
+                            'нарушение',action)
+                        break
+
+
 def policy_findings(contract,policy,contract_amounts):
+    yield from direct_duties(contract,policy)
     yield from linked_payments(contract,policy,contract_amounts)
     seen=set()
     for norm in policy['clauses']:

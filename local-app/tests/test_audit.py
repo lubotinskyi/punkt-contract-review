@@ -206,3 +206,136 @@ def test_local_financial_issue_is_not_its_own_external_basis(tmp_path,which):
     else:
         assert set(items)==({'written-p7','fee'} if which=='distinct' else {'written-p7'})
         assert not items['written-p7']['evidence']
+
+
+@pytest.mark.parametrize('bad_line', [False, True])
+def test_spec_repeat_with_contract_self_reference_is_checked_per_line(tmp_path, bad_line):
+    text=BASE.replace('400000 руб.', '400000 (пятьсот тысяч) рублей.')+'\n8. Окончательный платёж 70%.'
+    store,t,_=create(tmp_path,text,'gigachat')
+    content='Товар | Количество | Цена, руб. | Сумма, руб.\nМонитор | 10 | 40000 | 390000\nИтого: 400000 руб.'
+    spec=store.put_document(parse_document('Состав.txt',content.encode(),'specification'))
+    task=store.create(dict(t['request'],specification_id=spec['id']))
+    kit=Toolkit(store,task['request'])
+    class Model:
+        def response(self,*args):
+            payload=demo_result(kit).model_dump()
+            issue=next(f for f in payload['findings'] if f['id'].startswith('spec-row-'))
+            issue.update(id='total-2',title='Расхождение суммы договора и итога спецификации')
+            if bad_line:
+                issue['evidence'][0]['clause_id']='p99'
+            issue['evidence'].append(issue['contract'].copy())
+            payload['findings']=[issue]
+            return reply('finish_review',{'result':payload})
+    run_review(store,Model(),task['id'])
+    saved=store.task(task['id'])
+    assert saved['status']==('interrupted' if bad_line else 'completed')
+    assert saved['steps']==(3 if bad_line else 1)
+    issues={f['id']:f for f in saved['result']['findings']}
+    assert set(issues)=={'written-p7','spec-row-p2','schedule'}
+    assert [r['document_id'] for r in issues['spec-row-p2']['evidence']]==[spec['id']]
+    if not bad_line:
+        assert any(log['tool']=='verified_sources' for log in store.logs(task['id']))
+
+
+def test_no_misplaced_price_change_in_delivery_rule(tmp_path):
+    text=BASE+'\n8. Поставщик вправе в одностороннем порядке изменить цену.'
+    store,t,kit=create(tmp_path,text,'gigachat','9. Одностороннее изменение цены запрещено.')
+    class Model:
+        def response(self,*args):
+            payload=demo_result(kit).model_dump()
+            payload['rule_checks']=[dict(id='p3',status='расхождение',clause_id='p9',
+                                         explanation='Поставщик может произвольно менять цену.')]
+            return reply('finish_review',{'result':payload})
+    run_review(store,Model(),t['id'])
+    saved=store.task(t['id'])
+    result=saved['result']
+    assert saved['status']=='completed'
+    assert [f['id'] for f in result['findings']]==['change']
+    row=next(r for r in result['rule_checks'] if r['id']=='p3')
+    assert row['status']=='соответствует' and row['evidence']['clause_id']=='p3'
+
+
+def test_explicit_missing_acceptance_uses_exact_clause(tmp_path):
+    text=BASE.rsplit('\n',1)[0]+'\n7. Порядок приёмки стороны не определили.'
+    store,t,kit=create(tmp_path,text,'gigachat')
+    class Model:
+        def response(self,*args):
+            payload=demo_result(kit).model_dump()
+            payload['findings']=[dict(id='acceptance',category='нарушение',title='Нет порядка приёмки',
+                explanation='Приёмка не определена.',contract=dict(document_id=kit.contract['id'],clause_id='p8'),
+                evidence=[dict(document_id=kit.policy['id'],clause_id='p8')])]
+            return reply('finish_review',{'result':payload})
+    run_review(store,Model(),t['id'])
+    result=store.task(t['id'])['result']
+    assert [(f['id'],f['contract']['clause_id']) for f in result['findings']]==[('acceptance','p8')]
+    assert [r['evidence']['clause_id'] for r in result['rule_checks'] if r['id'].startswith('p8-')]==['p8','p8']
+
+
+def test_all_lots_satisfy_bound(tmp_path):
+    text=BASE+'\n8. Первая партия поставляется через 12 календарных дней после подписания.\n9. Вторая партия поставляется через 27 календарных дней после подписания.'
+    store,t,kit=create(tmp_path,text)
+    run_review(store,None,t['id'])
+    result=store.task(t['id'])['result']
+    assert next(r for r in result['rule_checks'] if r['id']=='p3')['status']=='соответствует'
+    assert result['findings']==[]
+
+
+def test_matching_declared_totals_do_not_hide_invalid_line(tmp_path):
+    store,t,_=create(tmp_path,BASE)
+    content='Товар | Количество | Цена, руб. | Сумма, руб.\nМонитор | 10 | 40000 | 390000\nИтого: 400000 руб.'
+    spec=store.put_document(parse_document('Состав.txt',content.encode(),'specification'))
+    task=store.create(dict(t['request'],specification_id=spec['id']))
+    run_review(store,None,task['id'])
+    result=store.task(task['id'])['result']
+    assert [f['id'] for f in result['findings']]==['spec-row-p2']
+    total=next(r for r in result['rule_checks'] if r['id']=='p7')
+    assert total['status']=='недостаточно данных'
+    assert '390000' in total['explanation']
+
+
+
+def test_supplier_check_does_not_discard_distinct_obligation(tmp_path):
+    text=BASE.replace('7707083893','7707083894')+'\n8. Поставщик направляет отчёт ежеквартально.'
+    store,t,kit=create(tmp_path,text,'gigachat','9. Поставщик должен отчитываться каждый месяц.')
+    class Model:
+        def response(self,*args):
+            payload=demo_result(kit).model_dump()
+            payload['findings']=[dict(id='supplier',category='нарушение',title='Периодичность отчёта',
+                explanation='Требуется ежемесячный отчёт.',contract=dict(document_id=kit.contract['id'],clause_id='p9'),
+                evidence=[dict(document_id=kit.policy['id'],clause_id='p11')])]
+            return reply('finish_review',{'result':payload})
+    run_review(store,Model(),t['id'])
+    saved=store.task(t['id'])
+    assert saved['status']=='completed'
+    issues={f['id']:f for f in saved['result']['findings']}
+    assert issues['supplier']['category']=='нужны данные'
+    assert issues['supplier-2']['evidence'][0]['clause_id']=='p11'
+    assert len(issues)==2
+
+
+
+@pytest.mark.parametrize('which',['self','total','different'])
+def test_exact_calculation_id_preserves_only_checked_basis(tmp_path,which):
+    store,t,_=create(tmp_path,BASE,'gigachat')
+    spec=store.put_document(parse_document('Состав.txt',(
+        'Изделие | Количество | Цена, руб. | Сумма, руб.\n'
+        'Монитор | 10 | 40000 | 390000\nИтого: 400000 руб.').encode(),'specification'))
+    task=store.create(dict(t['request'],specification_id=spec['id']))
+    kit=Toolkit(store,task['request'])
+    class Model:
+        def response(self,*args):
+            payload=demo_result(kit).model_dump()
+            issue=payload['findings'][0]
+            assert issue['id']=='spec-row-p2'
+            if which=='self':
+                issue['evidence']=[issue['contract'].copy()]
+            else:
+                issue['evidence'].append(dict(document_id=spec['id'],clause_id='p3' if which=='total' else 'p44'))
+            return reply('finish_review',{'result':payload})
+    run_review(store,Model(),task['id'])
+    saved=store.task(task['id'])
+    assert saved['status']==('interrupted' if which=='different' else 'completed')
+    assert saved['steps']==(3 if which=='different' else 1)
+    [finding]=saved['result']['findings']
+    assert finding['id']=='spec-row-p2'
+    assert [r['clause_id'] for r in finding['evidence']]==['p2']

@@ -15,12 +15,17 @@ TOPICS = dict(acceptance='Приёмка', advance='Аванс', delivery='По�
               schedule='График выплат', supplier='Поставщик', total='Сумма и спецификация',
               vat='НДС', warranty='Гарантия', written='Сумма прописью', account='Счёт',
               address='Адрес', cap='Предел ответственности', penalty='Неустойка',
-              signing='Дата подписания', validity='Срок действия')
+              signing='Дата подписания', validity='Срок действия', packaging='Возврат тары',
+              language='Язык документации', accompany='Передача документов', carrier='Перевозчик',
+              obligation='Иные обязанности', change='Изменение цены', missing='Уточнение',
+              **{'spec-row':'Строка спецификации','spec-sum':'Итог спецификации'})
 
 
 def topic_label(key):
     topic = key.removesuffix('-conflict')
-    return TOPICS.get(topic, topic) + (' · противоречие' if topic != key else '')
+    if topic.split('-p')[0] in ('packaging','language','accompany','carrier'):
+        topic=topic.split('-p')[0]
+    return TOPICS.get(topic, topic) + (' · противоречие' if key.endswith('-conflict') else '')
 
 
 def worksheets(batch):
@@ -105,7 +110,7 @@ def prepare(root, split, batch):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('results', type=Path)
-    parser.add_argument('--split', choices=['dev', 'control'], default='control')
+    parser.add_argument('--split', choices=['dev', 'control', 'mixed'], default='control')
     parser.add_argument('--folder', type=Path, default=Path('reports/local-expert'))
     parser.add_argument('--grade', action='store_true')
     args = parser.parse_args()

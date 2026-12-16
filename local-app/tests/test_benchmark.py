@@ -41,3 +41,26 @@ def test_expert_sheet_requires_explicit_human_input():
     for invalid in [rows[:-1], rows+[rows[0]]]:
         with pytest.raises(ValueError):
             grade(cases, invalid)
+
+
+def test_mixed_manifest_and_required_custom_source_pair():
+    batch=cases('mixed')
+    assert len({c['id'] for c in batch})==len({source('mixed',c) for c in batch})==36
+    assert sum(len(c['expected']) for c in batch)==84
+    expected=[dict(topic='special',category='нарушение',anchor='p5',basis='policy:p9')]
+    hit=dict(topic='other',category='нарушение',anchor='p5',refs=['policy:p9'])
+    assert score(expected,[hit])['tp']==1
+    for wrong in [dict(anchor='p4'),dict(refs=['template:p9']),dict(category='нужны данные')]:
+        assert score(expected,[dict(hit,**wrong)])['tp']==0
+
+
+
+def test_partial_report_is_marked_and_does_not_publish_logs(tmp_path):
+    from benchmark import report
+    path=tmp_path/'report.md'
+    row=dict(case='X',group='long',length=120,status='interrupted',score=score([],[]),
+             seconds=2,steps=1,tokens=4000,unreviewed=120,unknown_rules=1,error='private comment')
+    report([row],path,'mixed','GigaChat',planned=36,engine='fixed')
+    text=path.read_text('utf8')
+    assert 'Неполный прогон' in text and '1 из 36' in text and '101–400' in text
+    assert 'private comment' not in text and 'fixed' in text

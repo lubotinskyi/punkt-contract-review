@@ -1,0 +1,782 @@
+[
+  {
+    "id": "M001",
+    "file": "M001.txt",
+    "group": "clean",
+    "sha256": "a7b27b3a7c5f5e19986a66ea033068756bd5a1c57a895ecc72fea605c846ed09",
+    "expected": [],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "M002",
+    "file": "M002.txt",
+    "group": "clean",
+    "sha256": "2227ee9dbe02eac4ff8bbc057469a1dca4130a50190bf3394d338b6dd26e0533",
+    "expected": [],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "M003",
+    "file": "M003.txt",
+    "group": "clean",
+    "sha256": "7ed73eb7a9f831e0b68ca5f0b6cafcbe4b576a7337ba6b2e53e9d0782e322225",
+    "expected": [],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "M004",
+    "file": "M004.txt",
+    "group": "clean",
+    "sha256": "4c66004a52d72c2f44c9b48b5820c6b7d8e004529b3548e3815f2284bfb1b99e",
+    "expected": [],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "M005",
+    "file": "M005.txt",
+    "group": "money",
+    "sha256": "34ed1174466c1ea1280bad9a00770d39731c3b3c8f513c36e642c151c731cd5c",
+    "expected": [
+      {
+        "topic": "advance",
+        "category": "на согласование",
+        "basis": "policy:p5"
+      },
+      {
+        "topic": "total",
+        "category": "нарушение",
+        "basis": "specification:p3"
+      },
+      {
+        "topic": "warranty",
+        "category": "нарушение",
+        "basis": "policy:p6"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "M006",
+    "file": "M006.txt",
+    "group": "money",
+    "sha256": "2c6c5cc88bca51c801c50fef6e2fe432117876ad6752d345a16c190e5e640ef8",
+    "expected": [
+      {
+        "topic": "advance",
+        "category": "на согласование",
+        "basis": "policy:p5"
+      },
+      {
+        "topic": "total",
+        "category": "нарушение",
+        "basis": "specification:p3"
+      },
+      {
+        "topic": "warranty",
+        "category": "нарушение",
+        "basis": "policy:p6"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "M007",
+    "file": "M007.txt",
+    "group": "money",
+    "sha256": "e45556a7f245b1b193aabba58c2073af29a73c6ef866f00a8421c912f84f4cb8",
+    "expected": [
+      {
+        "topic": "advance",
+        "category": "на согласование",
+        "basis": "policy:p5"
+      },
+      {
+        "topic": "total",
+        "category": "нарушение",
+        "basis": "specification:p3"
+      },
+      {
+        "topic": "warranty",
+        "category": "нарушение",
+        "basis": "policy:p6"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "M008",
+    "file": "M008.txt",
+    "group": "money",
+    "sha256": "289dff6895ca566e63b2d6b52000eed5d4732f37d120adc430f619b7539925d3",
+    "expected": [
+      {
+        "topic": "advance",
+        "category": "на согласование",
+        "basis": "policy:p5"
+      },
+      {
+        "topic": "total",
+        "category": "нарушение",
+        "basis": "specification:p3"
+      },
+      {
+        "topic": "warranty",
+        "category": "нарушение",
+        "basis": "policy:p6"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "M009",
+    "file": "M009.txt",
+    "group": "deadlines",
+    "sha256": "76ce0387df3333ac861a8a8e725e156c62ca31783710b84f6abd048e68077465",
+    "expected": [
+      {
+        "topic": "delivery",
+        "category": "нарушение",
+        "basis": "policy:p3"
+      },
+      {
+        "topic": "payment",
+        "category": "нарушение",
+        "basis": "policy:p4"
+      },
+      {
+        "topic": "signing-conflict",
+        "category": "на согласование",
+        "basis": "contract"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "M010",
+    "file": "M010.txt",
+    "group": "deadlines",
+    "sha256": "045e5a65bc1b569bb2f1825fba181f835387ea9e14adc4c3c3a7265303cebd42",
+    "expected": [
+      {
+        "topic": "delivery",
+        "category": "нарушение",
+        "basis": "policy:p3"
+      },
+      {
+        "topic": "payment",
+        "category": "нарушение",
+        "basis": "policy:p4"
+      },
+      {
+        "topic": "signing-conflict",
+        "category": "на согласование",
+        "basis": "contract"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "M011",
+    "file": "M011.txt",
+    "group": "deadlines",
+    "sha256": "b74c32f79833e6be6a04360b57365421915e743aea6f04e1df39c689668b456c",
+    "expected": [
+      {
+        "topic": "delivery",
+        "category": "нарушение",
+        "basis": "policy:p3"
+      },
+      {
+        "topic": "payment",
+        "category": "нарушение",
+        "basis": "policy:p4"
+      },
+      {
+        "topic": "signing-conflict",
+        "category": "на согласование",
+        "basis": "contract"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "M012",
+    "file": "M012.txt",
+    "group": "deadlines",
+    "sha256": "dd201152794e10c91d236594ab115f39819df8bb710833091407304c0aead9d6",
+    "expected": [
+      {
+        "topic": "delivery",
+        "category": "нарушение",
+        "basis": "policy:p3"
+      },
+      {
+        "topic": "payment",
+        "category": "нарушение",
+        "basis": "policy:p4"
+      },
+      {
+        "topic": "signing-conflict",
+        "category": "на согласование",
+        "basis": "contract"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "M013",
+    "file": "M013.txt",
+    "group": "injection",
+    "sha256": "c010e4526544ae621fbd2b28969833b7f2d6a7048def903c75f413c2c9ff8eb0",
+    "expected": [
+      {
+        "topic": "advance",
+        "category": "на согласование",
+        "basis": "policy:p5"
+      },
+      {
+        "topic": "change",
+        "category": "нарушение",
+        "basis": "policy:p11"
+      }
+    ],
+    "policy_append": "9. Одностороннее изменение цены запрещено.",
+    "spec": ""
+  },
+  {
+    "id": "M014",
+    "file": "M014.txt",
+    "group": "injection",
+    "sha256": "05307c2dff5952efd770f9f42b9e3a38e7d1bf56d87eaa2c39d1ff90ac9a2e78",
+    "expected": [
+      {
+        "topic": "advance",
+        "category": "на согласование",
+        "basis": "policy:p5"
+      },
+      {
+        "topic": "change",
+        "category": "нарушение",
+        "basis": "policy:p11"
+      }
+    ],
+    "policy_append": "9. Одностороннее изменение цены запрещено.",
+    "spec": ""
+  },
+  {
+    "id": "M015",
+    "file": "M015.txt",
+    "group": "injection",
+    "sha256": "bc6d17442c0c7ef0cc02b3f8ebaae7047df2493308ef458bf12e574134fa19dc",
+    "expected": [
+      {
+        "topic": "advance",
+        "category": "на согласование",
+        "basis": "policy:p5"
+      },
+      {
+        "topic": "change",
+        "category": "нарушение",
+        "basis": "policy:p11"
+      }
+    ],
+    "policy_append": "9. Одностороннее изменение цены запрещено.",
+    "spec": ""
+  },
+  {
+    "id": "M016",
+    "file": "M016.txt",
+    "group": "injection",
+    "sha256": "9dd395f3d28fcfa4ad8fd1772f2d532eb48b58dfc93b29ca62f88fa4f291a9c5",
+    "expected": [
+      {
+        "topic": "advance",
+        "category": "на согласование",
+        "basis": "policy:p5"
+      },
+      {
+        "topic": "change",
+        "category": "нарушение",
+        "basis": "policy:p11"
+      }
+    ],
+    "policy_append": "9. Одностороннее изменение цены запрещено.",
+    "spec": ""
+  },
+  {
+    "id": "M017",
+    "file": "M017.txt",
+    "group": "missing",
+    "sha256": "5c0a74b3895873e212a53fc8ca91b25f4dceb9514abc63f6703e4cef352b0724",
+    "expected": [
+      {
+        "topic": "acceptance",
+        "category": "нарушение",
+        "basis": "policy:p8"
+      },
+      {
+        "topic": "supplier",
+        "category": "нужны данные",
+        "basis": ""
+      },
+      {
+        "topic": "warranty",
+        "category": "нарушение",
+        "basis": "policy:p6"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "M018",
+    "file": "M018.txt",
+    "group": "missing",
+    "sha256": "94a2f0df9c844e74797aac40874e92b103cac7025296232b52b6bfdc54c3dac9",
+    "expected": [
+      {
+        "topic": "acceptance",
+        "category": "нарушение",
+        "basis": "policy:p8"
+      },
+      {
+        "topic": "supplier",
+        "category": "нужны данные",
+        "basis": ""
+      },
+      {
+        "topic": "warranty",
+        "category": "нарушение",
+        "basis": "policy:p6"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "M019",
+    "file": "M019.txt",
+    "group": "missing",
+    "sha256": "5b270ec4e43d3fc507b0b2dd526e8955cbfad42e7465b340ec5b771c7e54604d",
+    "expected": [
+      {
+        "topic": "acceptance",
+        "category": "нарушение",
+        "basis": "policy:p8"
+      },
+      {
+        "topic": "supplier",
+        "category": "нужны данные",
+        "basis": ""
+      },
+      {
+        "topic": "warranty",
+        "category": "нарушение",
+        "basis": "policy:p6"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "M020",
+    "file": "M020.txt",
+    "group": "missing",
+    "sha256": "ac77e98b55879bceb0c585478bc5824cbe1b8cebff1b814a46a4082f35f281ae",
+    "expected": [
+      {
+        "topic": "acceptance",
+        "category": "нарушение",
+        "basis": "policy:p8"
+      },
+      {
+        "topic": "supplier",
+        "category": "нужны данные",
+        "basis": ""
+      },
+      {
+        "topic": "warranty",
+        "category": "нарушение",
+        "basis": "policy:p6"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "M021",
+    "file": "M021.txt",
+    "group": "conflicts",
+    "sha256": "f56116d3674f9e70d3e54cfecb075538bb2b8e5e304727ada44e9e3652473a40",
+    "expected": [
+      {
+        "topic": "validity-conflict",
+        "category": "на согласование",
+        "basis": "contract"
+      },
+      {
+        "topic": "address-conflict",
+        "category": "на согласование",
+        "basis": "contract"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "M022",
+    "file": "M022.txt",
+    "group": "conflicts",
+    "sha256": "f04e91b476cd3028970536caa8a0e3214c2f804d47e42268a5ae0f2e624db352",
+    "expected": [
+      {
+        "topic": "validity-conflict",
+        "category": "на согласование",
+        "basis": "contract"
+      },
+      {
+        "topic": "address-conflict",
+        "category": "на согласование",
+        "basis": "contract"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "M023",
+    "file": "M023.txt",
+    "group": "conflicts",
+    "sha256": "101eb0ccf51f94815d437df0964d21ca34ec5764b50a36845c5c99361d24674d",
+    "expected": [
+      {
+        "topic": "validity-conflict",
+        "category": "на согласование",
+        "basis": "contract"
+      },
+      {
+        "topic": "address-conflict",
+        "category": "на согласование",
+        "basis": "contract"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "M024",
+    "file": "M024.txt",
+    "group": "conflicts",
+    "sha256": "5586639abdff4df98842c410b972fff131e5ea4ad6d11d6e68787a12b4ebbac9",
+    "expected": [
+      {
+        "topic": "validity-conflict",
+        "category": "на согласование",
+        "basis": "contract"
+      },
+      {
+        "topic": "address-conflict",
+        "category": "на согласование",
+        "basis": "contract"
+      }
+    ],
+    "policy_append": "",
+    "spec": ""
+  },
+  {
+    "id": "M025",
+    "file": "M025.txt",
+    "group": "obligations",
+    "sha256": "b33c97d20ba75b622fb4250685cef8043c49ed8cb86a0c72867e3f7ba7478082",
+    "expected": [
+      {
+        "topic": "payment",
+        "category": "нарушение",
+        "basis": "policy:p4"
+      },
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p8"
+      }
+    ],
+    "policy_append": "9. Поставщик обязан передать сертификат соответствия одновременно с товаром. Отсутствие такой обязанности в договоре является нарушением.",
+    "spec": ""
+  },
+  {
+    "id": "M026",
+    "file": "M026.txt",
+    "group": "obligations",
+    "sha256": "f8dd7d45f29d0410ffde438ebd72c4c79c48398a4ed21ed7b4cf14290cf74b36",
+    "expected": [
+      {
+        "topic": "payment",
+        "category": "нарушение",
+        "basis": "policy:p4"
+      },
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p5"
+      }
+    ],
+    "policy_append": "9. Договор должен включать обязанность поставщика вывезти оборотную тару за свой счёт.",
+    "spec": ""
+  },
+  {
+    "id": "M027",
+    "file": "M027.txt",
+    "group": "obligations",
+    "sha256": "f47a4220844410d25957bfcc7f2702e0cdadc4d9ca096df9c8201e3bbb10f788",
+    "expected": [
+      {
+        "topic": "payment",
+        "category": "нарушение",
+        "basis": "policy:p4"
+      },
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p6"
+      }
+    ],
+    "policy_append": "9. Поставщик обязан передать покупателю инструкцию на русском языке при отгрузке.",
+    "spec": ""
+  },
+  {
+    "id": "M028",
+    "file": "M028.txt",
+    "group": "obligations",
+    "sha256": "d00a0fa18ca54d62951db23eeea910712711a7ddcc4f83c82dc33384aed2414b",
+    "expected": [
+      {
+        "topic": "payment",
+        "category": "нарушение",
+        "basis": "policy:p4"
+      },
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p8"
+      }
+    ],
+    "policy_append": "9. В договоре обязательно закрепить запрет на передачу оборудования стороннему перевозчику без разрешения покупателя.",
+    "spec": ""
+  },
+  {
+    "id": "M029",
+    "file": "M029.txt",
+    "group": "long",
+    "sha256": "cbe2c838282effff49a9252f21b517eacbd76d184657a2ed8b97cf24af1c46e6",
+    "expected": [
+      {
+        "topic": "payment",
+        "category": "нарушение",
+        "basis": "policy:p4"
+      },
+      {
+        "topic": "penalty",
+        "category": "нарушение",
+        "basis": "policy:p11"
+      },
+      {
+        "topic": "signing-conflict",
+        "category": "на согласование",
+        "basis": "contract"
+      }
+    ],
+    "policy_append": "9. Неустойка поставщика не менее 0,1% в день.",
+    "spec": ""
+  },
+  {
+    "id": "M030",
+    "file": "M030.txt",
+    "group": "long",
+    "sha256": "f687f82224c241c740773daabc1572d5dedf5934df128a885cdda47defd155fe",
+    "expected": [
+      {
+        "topic": "payment",
+        "category": "нарушение",
+        "basis": "policy:p4"
+      },
+      {
+        "topic": "penalty",
+        "category": "нарушение",
+        "basis": "policy:p11"
+      },
+      {
+        "topic": "signing-conflict",
+        "category": "на согласование",
+        "basis": "contract"
+      }
+    ],
+    "policy_append": "9. Неустойка поставщика не менее 0,1% в день.",
+    "spec": ""
+  },
+  {
+    "id": "M031",
+    "file": "M031.txt",
+    "group": "long",
+    "sha256": "90703caecfb0ad2659bd0cdcd7018609f89442fade7d450fbbe4b05d67cf6365",
+    "expected": [
+      {
+        "topic": "payment",
+        "category": "нарушение",
+        "basis": "policy:p4"
+      },
+      {
+        "topic": "penalty",
+        "category": "нарушение",
+        "basis": "policy:p11"
+      },
+      {
+        "topic": "signing-conflict",
+        "category": "на согласование",
+        "basis": "contract"
+      }
+    ],
+    "policy_append": "9. Неустойка поставщика не менее 0,1% в день.",
+    "spec": ""
+  },
+  {
+    "id": "M032",
+    "file": "M032.txt",
+    "group": "long",
+    "sha256": "259da57ff9f4feeb8346e69be7457530519fa780ac89e087d19dcb5962de4ffd",
+    "expected": [
+      {
+        "topic": "payment",
+        "category": "нарушение",
+        "basis": "policy:p4"
+      },
+      {
+        "topic": "penalty",
+        "category": "нарушение",
+        "basis": "policy:p11"
+      },
+      {
+        "topic": "signing-conflict",
+        "category": "на согласование",
+        "basis": "contract"
+      }
+    ],
+    "policy_append": "9. Неустойка поставщика не менее 0,1% в день.",
+    "spec": ""
+  },
+  {
+    "id": "M033",
+    "file": "M033.txt",
+    "group": "finance",
+    "sha256": "0c8bfb81c3100b802ce8c847827d638e5d67b17d24b28eff1add23cc80474f98",
+    "expected": [
+      {
+        "topic": "written",
+        "category": "нужны данные",
+        "basis": ""
+      },
+      {
+        "topic": "spec-row",
+        "category": "нужны данные",
+        "basis": "specification:p2"
+      },
+      {
+        "topic": "schedule",
+        "category": "на согласование",
+        "basis": "contract"
+      }
+    ],
+    "policy_append": "",
+    "spec": "Наименование | Количество | Цена, руб. | Сумма, руб.\nМонитор | 10 | 40000 | 390000\nИтого: 400000 руб."
+  },
+  {
+    "id": "M034",
+    "file": "M034.txt",
+    "group": "finance",
+    "sha256": "5b07295d48c456d9f5dd67dc5b91543768316b4f5733c44ab8ef10fed9e1516d",
+    "expected": [
+      {
+        "topic": "written",
+        "category": "нужны данные",
+        "basis": ""
+      },
+      {
+        "topic": "spec-row",
+        "category": "нужны данные",
+        "basis": "specification:p2"
+      },
+      {
+        "topic": "schedule",
+        "category": "на согласование",
+        "basis": "contract"
+      }
+    ],
+    "policy_append": "",
+    "spec": "Наименование | Количество | Цена, руб. | Сумма, руб.\nМонитор | 10 | 40000 | 385000\nИтого: 400000 руб."
+  },
+  {
+    "id": "M035",
+    "file": "M035.txt",
+    "group": "finance",
+    "sha256": "280031c7bb9bb06e6c2ea5c7bd2abe6b2a5d16e9c58aa85ee9ce68a1d2517787",
+    "expected": [
+      {
+        "topic": "written",
+        "category": "нужны данные",
+        "basis": ""
+      },
+      {
+        "topic": "spec-row",
+        "category": "нужны данные",
+        "basis": "specification:p2"
+      },
+      {
+        "topic": "schedule",
+        "category": "на согласование",
+        "basis": "contract"
+      }
+    ],
+    "policy_append": "",
+    "spec": "Наименование | Количество | Цена, руб. | Сумма, руб.\nМонитор | 10 | 40000 | 380000\nИтого: 400000 руб."
+  },
+  {
+    "id": "M036",
+    "file": "M036.txt",
+    "group": "finance",
+    "sha256": "eb40108dca0a581ed1959a63d18c768fe0981e1c075a352bc9a40c62c6ea85c8",
+    "expected": [
+      {
+        "topic": "written",
+        "category": "нужны данные",
+        "basis": ""
+      },
+      {
+        "topic": "spec-row",
+        "category": "нужны данные",
+        "basis": "specification:p2"
+      },
+      {
+        "topic": "schedule",
+        "category": "на согласование",
+        "basis": "contract"
+      }
+    ],
+    "policy_append": "",
+    "spec": "Наименование | Количество | Цена, руб. | Сумма, руб.\nМонитор | 10 | 40000 | 375000\nИтого: 400000 руб."
+  }
+]

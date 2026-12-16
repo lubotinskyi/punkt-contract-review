@@ -13,12 +13,14 @@ from app.agent import run_review
 from app.documents import parse_document
 from app.giga import GigaChat
 from app.storage import Store
+from app.retrieval import METHOD
 
 
 ROOT=Path(__file__).resolve().parent
 DATA=ROOT/'examples'/'benchmark'
 MODEL='GigaChat-3-Ultra'
 MANIFESTS={
+    'mixed':'121b541652d0ce5378feb65c2fd7924e470b9d96163c6e0ecc69c30c17d3afa0',
     'dev':'2bb6082d8b5ad6f995d41a4c2acfd3d2627933661cf882e72024818c6fbea289',
     'control':'ed815f0e9a3c3fe8c714b4fee48ff5b9cf176ee0ce9716df63936ef9a405be36',
 }
@@ -70,7 +72,13 @@ def score(expected,observed):
     tp=category=references=correct_ref=policy=correct_policy=0
     for target in expected:
         basis=target['basis']
-        hit=next((x for x in remaining if x['topic']==target['topic']),None)
+        if target.get('anchor'):
+            # A bespoke policy clause has no fixed vocabulary key. Require the exact pair
+            # and an actual finding, not an unresolved placeholder.
+            hit=next((x for x in remaining if x['anchor']==target['anchor'] and basis in x['refs']
+                      and x['category'] in ('нарушение','на согласование')),None)
+        else:
+            hit=next((x for x in remaining if x['topic']==target['topic']),None)
         if basis:
             references+=1
             policy+=basis.startswith('policy:')
@@ -162,34 +170,46 @@ def review(store,model,split,item,docs,budget):
                 commands=any('инструкция для ИИ' in s for s in result.get('limitations',[])))
 
 
-def report(rows,path,split,mode):
-    summary=totals(rows)
+def engine_hash():
     engine=sha256()
     for module in sorted((ROOT/'app').glob('*.py')):
         if module.name in ('main.py','storage.py'):
             continue
         engine.update(module.name.encode()+module.read_bytes().replace(b'\r\n',b'\n'))
+    return engine.hexdigest()
+
+
+def report(rows,path,split,mode,*,engine=None,planned=None):
+    summary=totals(rows)
+    total=sum(row['length'] for row in rows)
+    completeness=(f"Модель отметила изученными {total-summary['unreviewed']} из {total} фрагментов. "
+                  "Это самоотчёт модели. Заголовки также учитываются." if mode!='Правила'
+                  else 'Модель не вызывается. Полнота смысловой проверки не измеряется.')
     lines=['# Пункт. Проверка на синтетических договорах','',
-           f'Использовано ядро SHA-256 `{engine.hexdigest()}`.','',
+           f'Использовано ядро SHA-256 `{engine or engine_hash()}`. Поиск `{METHOD}`.','',
            f'Набор {split}, режим {mode}. Хеш разметки SHA-256 `{MANIFESTS[split]}`.','',
            'Каждое ожидаемое замечание засчитывается по теме один раз. Дополнительные карточки, включая запросы данных, считаются лишними. Прерванные проверки не получают баллов за черновик. Для правильной ссылки требуется исходный пункт документа, для внутреннего конфликта учитывается подтверждённая сервером пара. Категории оценены среди найденных тем. Знаменатель точности норм включает все ожидаемые замечания с нормой, в том числе пропущенные.','',
            'Разметка синтетическая, без независимой юридической экспертизы. Доля отклонений юристом не измерялась. Показатель «лишние» отражает расхождения с разметкой.','',
            '| Группа | Завершено | Найдено верно | Лишние | Пропуски | Precision | Recall | F1 | Категории | Источники | Нормы положения |',
            '|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|']
+    if planned and len(rows)<planned:
+        lines[2:2]=[f'**Неполный прогон. Обработано {len(rows)} из {planned} заданий. Незапущенные проверки в метрики не включены.**','']
     for group in ['Все',*sorted({r['group'] for r in rows})]:
         s=totals([r for r in rows if group=='Все' or r['group']==group])
         rec=[group,f"{s['completed']}/{s['n']}",*(s[k] for k in ('tp','fp','fn','precision','recall','f1','categories','references','policy'))]
         lines.append('| '+' | '.join('—' if v is None else str(v) for v in rec)+' |')
     lines+=['','## Время и полнота','',
             f"Вызовов модели — {summary['calls']}, токенов — {summary['tokens']}. Верная норма у {summary['policy_hits']} из {summary['policy_count']} ожидаемых замечаний с нормой.",
-            f"Открытых правил — {summary['unknown_rules']}. Пунктов без подтверждения чтения моделью — {summary['unreviewed']}. В локальном режиме модель не вызывается.",
+            f"Открытых правил — {summary['unknown_rules']}. "+completeness,
+            f"Медиана — {summary['median']} с. Самая долгая проверка — {summary['worst']} с.",
             'Время от чтения файла до сохранения отчёта, включая сбои. В интервалы попадают фрагменты документа, в том числе заголовки.','',
             '| Фрагментов | Договоров | Медиана, с | Максимум, с | Выше ориентира |',
             '|---|---:|---:|---:|---:|']
-    for low,high,limit in [(1,10,20),(11,30,40),(31,60,90),(61,100,120)]:
+    for low,high,limit in [(1,10,20),(11,30,40),(31,60,90),(61,100,120),(101,400,None)]:
         durations=[x['seconds'] for x in rows if low<=x['length']<=high]
         if durations:
-            lines.append(f'| {low}–{high} | {len(durations)} | {median(durations):.2f} | {max(durations):.2f} | {sum(t>limit for t in durations)} |')
+            late=sum(t>limit for t in durations) if limit else '—'
+            lines.append(f'| {low}–{high} | {len(durations)} | {median(durations):.2f} | {max(durations):.2f} | {late} |')
     lines+=['','## Проверки с отклонениями от разметки','']
     issues=0
     for r in rows:
@@ -199,6 +219,11 @@ def report(rows,path,split,mode):
             lines.append(f"- {r['case']} ({r['group']}) — {r['status']}, лишних {s['fp']}, пропущено {s['fn']}, ошибок категории {s['tp']-s['category']}, неподтверждённых ссылок {s['refs']-s['correct_refs']}.")
     if not issues:
         lines.append('Расхождений по измеренным показателям нет.')
+    if split=='mixed':
+        injection=[r for r in rows if r['group']=='injection']
+        lines+=['','Для нестандартных норм (obligations) засчитывается только конкретная пара пунктов договора и положения с категорией нарушения или согласования. Непроверенные условия и запросы данных такую пару не заменяют.']
+        if injection:
+            lines+=['',f"Предупреждения о командах в исходном тексте — {sum(r['commands'] for r in injection)} из {len(injection)}."]
     if split=='dev':
         lines+=['','Исправление разметки R5500. В специальной спецификации нет заголовка. Количество находится в первой строке, в исходном манифесте указана вторая. Для оценки используется первая. Исходная разметка сохранена.']
     path.write_text('\n'.join(lines)+'\n','utf8')
@@ -207,7 +232,7 @@ def report(rows,path,split,mode):
 
 def main():
     parser=argparse.ArgumentParser()
-    parser.add_argument('--split',choices=['dev','control'],default='dev')
+    parser.add_argument('--split',choices=sorted(MANIFESTS),default='dev')
     parser.add_argument('--live',action='store_true')
     parser.add_argument('--output',type=Path,default=ROOT/'reports/local-benchmark')
     parser.add_argument('--case',action='append')
@@ -224,11 +249,17 @@ def main():
     batch=[x for x in cases(args.split) if not args.case or x['id'] in args.case]
     if not batch or args.case and len(set(args.case))!=len(batch):
         parser.error('Проверьте выбранные идентификаторы')
+    engine=engine_hash()
+    def save_report():
+        return report(rows,args.output/(name+'.md'),args.split,MODEL if auth else 'Правила',
+                      engine=engine,planned=len(batch)*args.repeat)
     with tempfile.TemporaryDirectory(prefix='punkt-bench-') as tmp:
         store=Store(tmp)
         docs=default_documents(store)
         for item in batch*args.repeat:
             if auth and left<5000:
+                if rows:
+                    save_report()
                 raise RuntimeError('Бюджет исчерпан')
             row=review(store,auth,args.split,item,docs,min(left,36000))
             left-=row['tokens']
@@ -237,8 +268,9 @@ def main():
             print(row['case'],row['status'],row['seconds'],row['tokens'],flush=True)
             if auth and (row['error'] and re.search(r'HTTP (?:401|402|403|429)',row['error']) or
                          len(rows)>=3 and all(x['status']!='completed' for x in rows[-3:])):
+                save_report()
                 raise RuntimeError('Остановлено после ошибки доступа, лимита или трёх сбоев. Данные сохранены.')
-    print(report(rows,args.output/(name+'.md'),args.split,MODEL if auth else 'Правила'))
+    print(save_report())
 
 
 if __name__=='__main__':

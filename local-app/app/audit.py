@@ -44,6 +44,10 @@ def acceptance(kit, aspect):
     positive = uncertain = None
     for p in kit.contract['clauses']:
         for t in re.split(r'[.;!?]+|, (?:а |но )', clean(without_commands(p['text']))):
+            if (re.search(r'порядок приемки|процедур\w* приемки',t)
+                    and re.search(r'не (?:определил|определен|установил|установлен|согласован|предусмотрен)|отсутствует',t)
+                    and not re.search(r'качеств|количеств|комплектност|дефект',t)):
+                return 'расхождение',p,'В пункте прямо указано, что порядок приёмки не определён.'
             if not re.search(focus,t):
                 continue
             if not re.search(r'приемк|провер|осмотр|сверя|акт|процедур|пересчит|принима|принят',t):
@@ -98,7 +102,7 @@ def local_matrix(kit,rules,draft,checks,supplier):
             else:
                 set_row(row,'недостаточно данных',source,supplier.get('reason','Требуется сверка реквизитов.'))
         elif kind=='units':
-            durations=[c for c in checks if c['field'].split('-')[0] in ('delivery','payment','acceptance') and c['observed']]
+            durations=[c for c in checks if c['field'].split('-')[0] in ('delivery','payment','acceptance') and len(c['observed'])==1 and c['limits']]
             unknown=next((c for c in durations if c.get('reason') and c['limits'] and len(c['observed'])==1),None)
             if unknown:
                 set_row(row,'недостаточно данных',unknown['observed'][0]['source'],unknown['reason'])
@@ -111,11 +115,14 @@ def local_matrix(kit,rules,draft,checks,supplier):
             if c['limits'][0]['source']!=row.basis.model_dump() and not (kind=='total' and c['field'] in ('total','currency')):
                 continue
             if c['status']=='ok':
-                set_row(row,'соответствует',c['observed'][0]['source'],'Числовое условие выполнено по указанному основанию.')
+                set_row(row,'соответствует',c['observed'][0]['source'],c.get('calendar','Числовое условие выполнено по указанному основанию.'))
             elif c['status']=='unresolved':
                 set_row(row,'недостаточно данных',c['observed'][0]['source'],c['reason'])
         for f in draft.findings:
-            if row.basis in f.evidence or (kind=='total' and f.id in ('total','currency','spec-sum')):
+            # Matching printed totals cannot settle an inconsistent calculation.
+            amount_issue = (f.id in ('total','currency','spec-sum') or f.id.startswith('spec-row-')
+                            or (f.id.startswith('written-') and row.evidence==f.contract))
+            if row.basis in f.evidence or (kind=='total' and amount_issue):
                 if f.category in ('нарушение','на согласование'):
                     set_row(row,'расхождение',f.contract,f.explanation)
                     break
@@ -131,7 +138,8 @@ def local_matrix(kit,rules,draft,checks,supplier):
             explanation=f'Не установлен обязательный порядок приёмки по {names}. '+target.explanation,
             suggestion=f'Согласовать срок, способ проверки и акт приёмки по {names}.'))
     draft.rule_checks=rows
-    draft.limitations=list(warnings(kit))+['Автоматические выводы охватывают распознанные условия. Проверьте неоднозначные формулировки и исключения.']
+    draft.limitations=list(warnings(kit))+[s for s in draft.limitations if s.startswith('Показаны первые ')]
+    draft.limitations.append('Автоматические выводы охватывают распознанные условия. Проверьте неоднозначные формулировки и исключения.')
     if len(kit.policies)>1:
         draft.limitations.append('Положения сверены отдельно. Приоритет и применимость редакций определяет юрист.')
     return draft

@@ -66,10 +66,10 @@ def test_bad_files(name):
         parse_document(name,b'bad file','contract')
 
 
-@pytest.mark.skipif(os.environ.get('PUNKT_TEST_OCR')!='1',reason='Requires local Russian OCR and Arial')
+@pytest.mark.skipif(os.environ.get('PUNKT_TEST_OCR')!='1',reason='Requires local Russian OCR')
 def test_real_scan():
     im=Image.new('RGB',(1500,600),'white')
-    ImageDraw.Draw(im).text((70,100),'3.2. Срок поставки 30 дней.',fill='black',font=ImageFont.truetype('arial.ttf',60))
+    ImageDraw.Draw(im).text((70,100),'3.2. Срок поставки 30 дней.',fill='black',font=ImageFont.truetype('arial.ttf' if os.name=='nt' else 'DejaVuSans.ttf',60))
     buf=io.BytesIO()
     im.save(buf,format='PDF',resolution=150)
     doc=parse_document('scan.pdf',buf.getvalue(),'contract')

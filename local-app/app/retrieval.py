@@ -3,6 +3,7 @@ import os
 import re
 import threading
 from functools import lru_cache
+from importlib.util import find_spec
 from pathlib import Path
 
 import numpy as np
@@ -10,7 +11,9 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 
 ROOT = Path(__file__).resolve().parents[1] / 'data' / 'minilm-v1'
 WEIGHTS = ROOT / 'model_quint8_avx2.onnx'
-ENABLED = WEIGHTS.is_file() and (ROOT / 'tokenizer.json').is_file() and os.getenv('CONTRACT_SEMANTIC_MODEL') != 'off'
+ENABLED = (os.getenv('CONTRACT_SEMANTIC_MODEL') != 'off' and WEIGHTS.is_file()
+           and (ROOT / 'tokenizer.json').is_file()
+           and all(find_spec(name) is not None for name in ('onnxruntime','tokenizers')))
 LOCK = threading.Lock()
 METHOD = 'local_hybrid_semantic_tfidf' if ENABLED else 'local_char_tfidf'
 

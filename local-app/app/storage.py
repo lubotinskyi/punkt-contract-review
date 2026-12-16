@@ -25,9 +25,11 @@ class Store:
               CREATE TABLE IF NOT EXISTS documents(id TEXT PRIMARY KEY, payload TEXT NOT NULL);
               CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY, payload TEXT NOT NULL);
               CREATE TABLE IF NOT EXISTS logs(seq INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT, payload TEXT);
+              CREATE INDEX IF NOT EXISTS logs_by_task ON logs(task_id,seq);
               CREATE TABLE IF NOT EXISTS outbox(id TEXT PRIMARY KEY, task_id TEXT, payload TEXT);
             ''')
-            for row in c.execute('SELECT id,payload FROM tasks').fetchall():
+            for row in c.execute("""SELECT id,payload FROM tasks
+                                    WHERE json_extract(payload,'$.status') IN ('running','queued')""").fetchall():
                 t=json.loads(row['payload'])
                 if t['status'] in ('running','queued'):
                     t.pop('cancel_requested',None)

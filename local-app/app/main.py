@@ -6,6 +6,7 @@ from fastapi import FastAPI, UploadFile, File, Form, HTTPException
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
+from release import VERSION, build_id, instance_id
 from .exports import MIME, protocol_data, protocol_word, review_sheet
 from .versions import snapshot
 from .storage import Store
@@ -18,7 +19,8 @@ from .agent import run_review, Toolkit
 ROOT=Path(__file__).resolve().parent.parent
 
 def create_app(data_dir=None,oauth_client=None):
-    app=FastAPI(title='Пункт — проверка договоров',docs_url=None,redoc_url=None)
+    app=FastAPI(title='Пункт — проверка договоров',version=VERSION,docs_url=None,redoc_url=None)
+    build=build_id()
     store=Store(data_dir);oauth=GigaChat(store.root,oauth_client)
     workers=ThreadPoolExecutor(max_workers=2,thread_name_prefix='punkt-review')
     csrf=secrets.token_urlsafe(40)
@@ -46,7 +48,7 @@ def create_app(data_dir=None,oauth_client=None):
     app.mount('/static',StaticFiles(directory=ROOT/'web'),name='static')
 
     @app.get('/api/bootstrap')
-    def bootstrap():return {'csrf':csrf,'gigachat':{'configured':oauth.configured()},'retrieval':('Локальный поиск · MiniLM + TF-IDF') if ENABLED else 'Локальный поиск по символьным TF-IDF векторам (без нейросетевой модели)','version':'1.0.0'}
+    def bootstrap():return {'csrf':csrf,'gigachat':{'configured':oauth.configured()},'retrieval':('Локальный поиск · MiniLM + TF-IDF') if ENABLED else 'Локальный поиск по символьным TF-IDF векторам (без нейросетевой модели)','version':VERSION,'build':build,'instance':instance_id(store.root)}
 
     @app.get('/api/models')
     def models():return oauth.models()

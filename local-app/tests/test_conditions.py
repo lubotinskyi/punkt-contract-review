@@ -114,3 +114,85 @@ def test_preliminary_payment_with_setoff():
                 'Предоплата не более 20%.')
     assert set(rows)=={'prepayment-p2'}
     assert '30%' in rows['prepayment-p2'].explanation and rows['prepayment-p2'].category=='на согласование'
+
+
+DELIVERY_BOUND='Поставка не более 30 календарных дней с даты подписания договора.'
+
+
+@pytest.mark.parametrize('day, expected', [('02.03.2027',False),('03.03.2027',True)])
+def test_calendar_deadline_against_signed_contract(day,expected):
+    text=f'Дата подписания договора 31.01.2027.\nТовар передаётся до {day}.'
+    issues=report(text,DELIVERY_BOUND)
+    assert bool(issues)==expected
+    if expected:
+        assert issues['delivery'].category=='нарушение'
+        assert '31.01.2027' in issues['delivery'].explanation
+        assert '31 кал.' in issues['delivery'].explanation
+
+
+def test_separate_lots_one_missing_date_request():
+    text='Поставка 30 календарных дней с даты подписания договора.\nПервая партия поставляется до 10.02.2027.\nВторая партия поставляется до 15.02.2027.'
+    issues=report(text,DELIVERY_BOUND)
+    assert len(issues)==1
+    request=next(iter(issues.values()))
+    assert request.category=='нужны данные' and 'дату подписания' in request.suggestion.lower()
+    assert '10.02.2027' in request.explanation and '15.02.2027' in request.explanation
+    assert not report('Дата подписания договора 20.01.2027.\n'+text,DELIVERY_BOUND)
+
+
+def test_no_calendar_conversion_for_ambiguous_dates_workdays_or_other_events():
+    text='Дата подписания 10.01.2027.\nПередача товара до 16.02.2027.'
+    for rule in [DELIVERY_BOUND.replace('календарных','рабочих'),DELIVERY_BOUND.replace('с даты подписания договора','после оплаты')]:
+        assert report(text,rule)['delivery'].category=='нужны данные'
+    ambiguous=report('Договор поставки от 18.01.2027.\n'+text,DELIVERY_BOUND)
+    assert ambiguous['delivery'].category=='нужны данные'
+    assert any(k.startswith('signing-conflict') for k in ambiguous)
+
+
+def test_negative_calendar_difference_never_matches_positive_limit():
+    result=report('Договор подписан 10.06.2026.\nПоставка до 30.05.2026.',DELIVERY_BOUND)
+    assert result['delivery'].category=='нужны данные'
+    assert 'раньше' in result['delivery'].explanation
+
+
+
+@pytest.mark.parametrize('obligation, conflict, compliant', [
+    ('Поставщик должен передать паспорт изделия вместе с оборудованием.',
+     'Паспорт изделия выдаётся исключительно по запросу заказчика.',
+     'Паспорт поставляется с товаром. Дубликат паспорта выдаётся только по запросу.'),
+    ('Поставщик обязан предоставить инструкцию по эксплуатации на русском языке.',
+     'Руководство по эксплуатации передаётся только на немецком языке.',
+     'Предоставляется инструкция на русском и немецком языках.'),
+    ('Вывоз тары должен осуществляться за счёт поставщика.',
+     'Расходы на вывоз тары несёт заказчик.',
+     'Поставщик оплачивает возврат тары.'),
+    ('Привлечение стороннего перевозчика без согласия покупателя запрещено.',
+     'Поставщик может привлечь перевозчика без согласия покупателя.',
+     'Поставщик не вправе привлечь перевозчика без согласия покупателя.'),
+])
+def test_direct_obligations_require_both_explicit_conditions(obligation,conflict,compliant):
+    f=list(report(conflict,obligation).values())
+    assert len(f)==1 and f[0].category=='нарушение'
+    assert f[0].evidence[0].quote==obligation and f[0].contract.quote==conflict
+    assert not report(compliant,obligation)
+    assert not report(conflict, 'Стороны согласуют условия передачи.')
+
+
+def test_no_obligation_claim_for_optional_or_conditional_language():
+    assert not report('Инструкция только на английском языке.',
+                      'Желательно передать инструкцию на русском языке.')
+    assert not report('Сертификат выдаётся только по запросу.',
+                      'Поставщик обязан передать сертификат с товаром, если поступил запрос.')
+    assert not report('Возврат тары оплачивает покупатель.',
+                      'Покупатель обязан вернуть тару поставщику за свой счёт.')
+    assert not report('Поставщик вправе привлекать перевозчика без согласия покупателя.',
+                      'Не допускается привлекать стороннего перевозчика без согласия поставщика.')
+
+
+
+def test_language_and_delivery_are_separate_obligations_in_one_rule():
+    rule='Поставщик обязан предоставить инструкцию на русском языке при отгрузке.'
+    findings=report('Инструкция только на английском языке.\nИнструкция выдаётся исключительно по запросу.',rule)
+    assert {k.split('-')[0] for k in findings}=={'language','accompany'}
+    assert {f.contract.clause_id for f in findings.values()}=={'p1','p2'}
+    assert all(f.evidence[0].quote==rule for f in findings.values())

@@ -27,18 +27,23 @@ class GigaChat:
         self.catalog_until=0
 
     def configured(self):
-        return bool(os.getenv("GIGACHAT_CREDENTIALS") or self.key_path.is_file())
+        return bool(os.getenv("GIGACHAT_CREDENTIALS", "").strip() or (os.name == "nt" and self.key_path.is_file()))
 
     def token(self):
         with self.lock:
             if time.time() + 60 < self.expires:
                 return self.cached_token
-            key = os.getenv("GIGACHAT_CREDENTIALS")
+            key = os.getenv("GIGACHAT_CREDENTIALS", "").strip()
             if not key and os.name == "nt" and self.key_path.is_file():
-                encrypted = bytes.fromhex(self.key_path.read_text().strip())
-                key = protect(encrypted, decode=True).decode("utf-16-le")
+                try:
+                    encrypted = bytes.fromhex(self.key_path.read_text(encoding="ascii").strip())
+                    key = protect(encrypted, decode=True).decode("utf-16-le")
+                except (OSError, ValueError, RuntimeError):
+                    raise ValueError("Не удалось открыть ключ GigaChat в профиле Windows. Сохраните его заново через configure_key.py.") from None
             if not key:
                 raise ValueError("Задайте серверный ключ GIGACHAT_CREDENTIALS")
+            if not key.isascii() or any(ch.isspace() for ch in key):
+                raise ValueError("Некорректный ключ GigaChat. Укажите Authorization key без префикса Basic и пробелов.")
             data = self.request("POST", "https://ngw.devices.sberbank.ru:9443/api/v2/oauth",
                                 headers={"Authorization": "Basic " + key.strip(), "RqUID": str(uuid.uuid4())},
                                 data={"scope": os.getenv("GIGACHAT_SCOPE", "GIGACHAT_API_PERS")})
@@ -54,7 +59,9 @@ class GigaChat:
         except httpx.HTTPStatusError as exc:
             raise ValueError(f"GigaChat: HTTP {exc.response.status_code} ({url.split('/')[-1]})") from None
         except httpx.RequestError as exc:
-            raise ValueError(f"GigaChat: ошибка соединения ({exc})") from None
+            raise ValueError(f"GigaChat: ошибка соединения ({type(exc).__name__})") from None
+        except ValueError:
+            raise ValueError("GigaChat вернул ответ, который не удалось прочитать. Повторите запрос.") from None
 
     def api(self, method, path, **kwargs):
         return self.request(method, "https://api.giga.chat/v1/" + path,
@@ -101,6 +108,19 @@ class GigaChat:
             'functions': functions, 'function_call': {'name':'finish_review'} if len(functions)==1 and functions[0]['name']=='finish_review' else 'auto', 'max_tokens': available, 'temperature': 0.1})
         message = data['choices'][0]['message']
         call = message.get('function_call')
+        finish=data['choices'][0].get('finish_reason')
+        recovered=False
+        if not call and finish in ('stop',None) and any(t['name']=='finish_review' for t in functions):
+            # Accept a complete JSON report only through the normal validation pipeline.
+            try:
+                raw=json.loads(message.get('content') or '')
+            except (TypeError, ValueError):
+                raw=None
+            if isinstance(raw,dict) and set(raw)=={'result'}:
+                raw=raw['result']
+            if isinstance(raw,dict) and set(raw)=={'summary','findings','limitations','reviewed_clause_ids','rule_checks'}:
+                call={'name':'finish_review','arguments':{'result':raw}}
+                recovered=True
         if call:
             output = [{'type': 'function_call', 'call_id': uuid.uuid4().hex, 'name': call['name'],
                 'arguments': json.dumps(call['arguments'], ensure_ascii=False),
@@ -108,7 +128,7 @@ class GigaChat:
         else:
             output = [{'role': 'assistant', 'content': message.get('content') or ''}]
         usage = data.get('usage') or {'total_tokens': estimate + available}
-        return {'output': output, 'usage': usage}
+        return {'output': output, 'usage': usage, 'finish_reason':finish, 'json_recovered':recovered}
 
     def review(self, kit, draft, model, budget):
         # Keep findings across the entire contract where there is room for the full request.
