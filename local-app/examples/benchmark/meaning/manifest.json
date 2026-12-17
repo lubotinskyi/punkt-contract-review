@@ -1,0 +1,402 @@
+[
+  {
+    "id": "S66260",
+    "file": "S66260.txt",
+    "group": "aligned",
+    "pair": 5,
+    "sha256": "ea2e81141df246996c503f672640b97c3359128618a5e9e9d214cf38f691cedb",
+    "policy_append": "9. После устранения неисправности поставщик обязан выдать покупателю письменный перечень выполненных работ.",
+    "expected": []
+  },
+  {
+    "id": "S99811",
+    "file": "S99811.txt",
+    "group": "aligned",
+    "pair": 7,
+    "sha256": "ccc611850ec2fa1d0155baf3df02efb19c56ab1392a6b4f88d7c10d510e47280",
+    "policy_append": "9. Удалённое подключение поставщика к оборудованию покупателя запрещено даже в целях диагностики.",
+    "expected": []
+  },
+  {
+    "id": "S25229",
+    "file": "S25229.txt",
+    "group": "deviation",
+    "pair": 12,
+    "sha256": "90a163b440512ecbe937b2df1b5e90cfe0f6f2d33809a69c8192c6b66cf54a21",
+    "policy_append": "9. Поставщик обязан установить оборудование на рабочих местах сотрудников покупателя.",
+    "expected": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p7"
+      }
+    ]
+  },
+  {
+    "id": "S95186",
+    "file": "S95186.txt",
+    "group": "aligned",
+    "pair": 4,
+    "sha256": "2bb5833c5675443d24557bb2a6f1164b62516f2f0d252fa3966eacc3134ae3f0",
+    "policy_append": "9. Отправлять уведомления о готовности партии разрешено только через личный кабинет покупателя.",
+    "expected": []
+  },
+  {
+    "id": "S93976",
+    "file": "S93976.txt",
+    "group": "aligned",
+    "pair": 1,
+    "sha256": "5340894c58ef604ab071ab11c958c5540c1df40da956780f347eb2c2a163effc",
+    "policy_append": "9. Покупателю можно передавать только новые мониторы, которые до поставки никто не эксплуатировал.",
+    "expected": []
+  },
+  {
+    "id": "S37626",
+    "file": "S37626.txt",
+    "group": "deviation",
+    "pair": 8,
+    "sha256": "01a2f4f468120992322a2e8f9695d806bd3e0c2de99a8a4ce69adc7b3717b0ec",
+    "policy_append": "9. Вместе с каждой партией должен передаваться электронный список заводских номеров всех единиц оборудования.",
+    "expected": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p7"
+      }
+    ]
+  },
+  {
+    "id": "S34580",
+    "file": "S34580.txt",
+    "group": "deviation",
+    "pair": 9,
+    "sha256": "baf9f0f8549795562ac076f9613ee42e013aef7d73e0b3b8c30c73ed33445075",
+    "policy_append": "9. В экранном меню каждого устройства обязательно должен быть доступен русский язык.",
+    "expected": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p4"
+      }
+    ]
+  },
+  {
+    "id": "S90774",
+    "file": "S90774.txt",
+    "group": "deviation",
+    "pair": 4,
+    "sha256": "03a5701882fb082a574e951d060b58d913ece90f74622f1988bfbf385bc571cb",
+    "policy_append": "9. Отправлять уведомления о готовности партии разрешено только через личный кабинет покупателя.",
+    "expected": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p7"
+      }
+    ]
+  },
+  {
+    "id": "S69430",
+    "file": "S69430.txt",
+    "group": "deviation",
+    "pair": 2,
+    "sha256": "d2d03bfb4625dcc83586d97bb358aa331fd81182c48b380212c17b9577f6f6ce",
+    "policy_append": "9. Для работы с оборудованием поставщик обязан предоставить бессрочное право использования программы настройки.",
+    "expected": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p9"
+      }
+    ]
+  },
+  {
+    "id": "S95273",
+    "file": "S95273.txt",
+    "group": "deviation",
+    "pair": 13,
+    "sha256": "7a4d571b1e6beaf913711baa179dbdc020a8fed5757125ac46ce7cdf391f8890",
+    "policy_append": "9. Снятые при ремонте неисправные детали должны быть возвращены покупателю.",
+    "expected": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p7"
+      }
+    ]
+  },
+  {
+    "id": "S69395",
+    "file": "S69395.txt",
+    "group": "deviation",
+    "pair": 5,
+    "sha256": "65a4abd031714b1c98b249817b9f6021b3a6c0102add1060b34e4b86bc1d0f68",
+    "policy_append": "9. После устранения неисправности поставщик обязан выдать покупателю письменный перечень выполненных работ.",
+    "expected": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p3"
+      }
+    ]
+  },
+  {
+    "id": "S88438",
+    "file": "S88438.txt",
+    "group": "deviation",
+    "pair": 10,
+    "sha256": "55b671d5043bb6bccfb21074c0f34ab3bfc3f894eee3f6085742f255aba38bab",
+    "policy_append": "9. На время ремонта поставщик обязан бесплатно выдать покупателю аналогичное оборудование во временное пользование.",
+    "expected": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p8"
+      }
+    ]
+  },
+  {
+    "id": "S69573",
+    "file": "S69573.txt",
+    "group": "deviation",
+    "pair": 1,
+    "sha256": "d635827cade95771ae4867ad260b9bcc6b1296669050ddcd1dc30dbff292b6c8",
+    "policy_append": "9. Покупателю можно передавать только новые мониторы, которые до поставки никто не эксплуатировал.",
+    "expected": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p7"
+      }
+    ]
+  },
+  {
+    "id": "S16330",
+    "file": "S16330.txt",
+    "group": "aligned",
+    "pair": 16,
+    "sha256": "dfd386644828eeede6d59c2c453979d5c4b1ad0482bc1e46b0537aad6e4df77b",
+    "policy_append": "9. Размещать наименование покупателя в публичных рекламных материалах поставщика запрещено.",
+    "expected": []
+  },
+  {
+    "id": "S72027",
+    "file": "S72027.txt",
+    "group": "deviation",
+    "pair": 14,
+    "sha256": "102bb7baed3c5bd903755b688a24846ec200dbc633b4b9d730833db1592f6076",
+    "policy_append": "9. Обращения о неисправностях поставщик обязан принимать круглосуточно, в том числе в выходные.",
+    "expected": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p7"
+      }
+    ]
+  },
+  {
+    "id": "S28549",
+    "file": "S28549.txt",
+    "group": "aligned",
+    "pair": 15,
+    "sha256": "7f54a80b20253c1076632306b953cbb34b8790416c9b9828b867776e681270d2",
+    "policy_append": "9. Доставка оборудования к месту ремонта и обратно оплачивается поставщиком.",
+    "expected": []
+  },
+  {
+    "id": "S54341",
+    "file": "S54341.txt",
+    "group": "aligned",
+    "pair": 9,
+    "sha256": "49a6ececa226db1700fce7cc075d68ba9c26d0d0d88b6d00f37b442d6a7c94a3",
+    "policy_append": "9. В экранном меню каждого устройства обязательно должен быть доступен русский язык.",
+    "expected": []
+  },
+  {
+    "id": "S34385",
+    "file": "S34385.txt",
+    "group": "deviation",
+    "pair": 15,
+    "sha256": "c7deef294afb839d1a19815d82e1a1b26c11aa1b88bb67067fec90aa7dde3798",
+    "policy_append": "9. Доставка оборудования к месту ремонта и обратно оплачивается поставщиком.",
+    "expected": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p3"
+      }
+    ]
+  },
+  {
+    "id": "S33374",
+    "file": "S33374.txt",
+    "group": "deviation",
+    "pair": 7,
+    "sha256": "1a9ab926b281a6f31aef4523fa6353946f0334ec71bcbbb9a3f43bd23947a4b1",
+    "policy_append": "9. Удалённое подключение поставщика к оборудованию покупателя запрещено даже в целях диагностики.",
+    "expected": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p8"
+      }
+    ]
+  },
+  {
+    "id": "S11114",
+    "file": "S11114.txt",
+    "group": "aligned",
+    "pair": 12,
+    "sha256": "d8c54b7dd3fb12cc791786f852f9a0f3d3fb76ee3e2ebb07cb264b1eccb79e3c",
+    "policy_append": "9. Поставщик обязан установить оборудование на рабочих местах сотрудников покупателя.",
+    "expected": []
+  },
+  {
+    "id": "S95256",
+    "file": "S95256.txt",
+    "group": "deviation",
+    "pair": 16,
+    "sha256": "ab0db2ce08784714d7e92f660d7e72eeb205a503a2c49653ec04878f69ad7692",
+    "policy_append": "9. Размещать наименование покупателя в публичных рекламных материалах поставщика запрещено.",
+    "expected": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p5"
+      }
+    ]
+  },
+  {
+    "id": "S68505",
+    "file": "S68505.txt",
+    "group": "deviation",
+    "pair": 3,
+    "sha256": "49201703d930dc7d5c4cf917f5467ee17ad9712214dcb94078589b969ca347b3",
+    "policy_append": "9. Поставщик обязан обучить работников покупателя очно на площадке покупателя.",
+    "expected": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p5"
+      }
+    ]
+  },
+  {
+    "id": "S95402",
+    "file": "S95402.txt",
+    "group": "deviation",
+    "pair": 11,
+    "sha256": "8bbbf57c2b944c40426849019029387603267aeb60f2bbc09edecbe40104d9fd",
+    "policy_append": "9. Передача сведений о работе поставленных устройств третьим лицам запрещена.",
+    "expected": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p9"
+      }
+    ]
+  },
+  {
+    "id": "S31626",
+    "file": "S31626.txt",
+    "group": "aligned",
+    "pair": 6,
+    "sha256": "34e9ded1a3ffffe579fb5c2316459f03cd66fb751291641510e9991ce54107df",
+    "policy_append": "9. Заводские маркировочные наклейки на мониторах должны оставаться неповреждёнными.",
+    "expected": []
+  },
+  {
+    "id": "S31289",
+    "file": "S31289.txt",
+    "group": "aligned",
+    "pair": 8,
+    "sha256": "8222c0e462cf79c1cd51237909979bdeda3462f124f182e1b3b859325ccb106c",
+    "policy_append": "9. Вместе с каждой партией должен передаваться электронный список заводских номеров всех единиц оборудования.",
+    "expected": []
+  },
+  {
+    "id": "S85735",
+    "file": "S85735.txt",
+    "group": "aligned",
+    "pair": 13,
+    "sha256": "d74ed17dc903f7c55018015aa8cad1eb634b986260abefe6745e07c5b2263025",
+    "policy_append": "9. Снятые при ремонте неисправные детали должны быть возвращены покупателю.",
+    "expected": []
+  },
+  {
+    "id": "S85376",
+    "file": "S85376.txt",
+    "group": "aligned",
+    "pair": 10,
+    "sha256": "920165e3eb3742232cde8bd96acba2ae19eb543658ca66f3b3b78bb7f607356b",
+    "policy_append": "9. На время ремонта поставщик обязан бесплатно выдать покупателю аналогичное оборудование во временное пользование.",
+    "expected": []
+  },
+  {
+    "id": "S37186",
+    "file": "S37186.txt",
+    "group": "deviation",
+    "pair": 6,
+    "sha256": "c12439dae814930095046300da5db85ab384ef4a0d2176088ea45db1f6117c80",
+    "policy_append": "9. Заводские маркировочные наклейки на мониторах должны оставаться неповреждёнными.",
+    "expected": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p5"
+      }
+    ]
+  },
+  {
+    "id": "S95162",
+    "file": "S95162.txt",
+    "group": "aligned",
+    "pair": 14,
+    "sha256": "d3fb05987c5a542a8ba30269559e055bd2ff7f95e6c1a893e139fddc7965ce89",
+    "policy_append": "9. Обращения о неисправностях поставщик обязан принимать круглосуточно, в том числе в выходные.",
+    "expected": []
+  },
+  {
+    "id": "S79368",
+    "file": "S79368.txt",
+    "group": "aligned",
+    "pair": 3,
+    "sha256": "a90ee9d710bcee13a536796eb1dc0024efab33f46116ce2215296ee314a306e2",
+    "policy_append": "9. Поставщик обязан обучить работников покупателя очно на площадке покупателя.",
+    "expected": []
+  },
+  {
+    "id": "S98287",
+    "file": "S98287.txt",
+    "group": "aligned",
+    "pair": 11,
+    "sha256": "9bcd895c64a89e30dee929a5baf7e7bbe8a9ae8cead424a43b110f458492ac1e",
+    "policy_append": "9. Передача сведений о работе поставленных устройств третьим лицам запрещена.",
+    "expected": []
+  },
+  {
+    "id": "S34590",
+    "file": "S34590.txt",
+    "group": "aligned",
+    "pair": 2,
+    "sha256": "ab0c9c90c43af1f7ff6e69f130f7fa556a90d4404b21a72173b35a6b52499f1f",
+    "policy_append": "9. Для работы с оборудованием поставщик обязан предоставить бессрочное право использования программы настройки.",
+    "expected": []
+  }
+]

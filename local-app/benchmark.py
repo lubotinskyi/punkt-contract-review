@@ -20,6 +20,9 @@ ROOT=Path(__file__).resolve().parent
 DATA=ROOT/'examples'/'benchmark'
 MODEL='GigaChat-3-Ultra'
 MANIFESTS={
+    'intervals':'5efd9e8f8d3c10c8c689fdd87210781a64083d1f35073b8100a655fee633c423',
+    'holdout':'96d7c8a229001abf9be438dcff11cdf01bc80a5c1c457005ec562d255ae35095',
+    'meaning':'2290b17b8e8cd33e6d273ac6b71ea7a1f98895bb167a53278863aa40a0351ecd',
     'mixed':'121b541652d0ce5378feb65c2fd7924e470b9d96163c6e0ecc69c30c17d3afa0',
     'dev':'2bb6082d8b5ad6f995d41a4c2acfd3d2627933661cf882e72024818c6fbea289',
     'control':'ed815f0e9a3c3fe8c714b4fee48ff5b9cf176ee0ce9716df63936ef9a405be36',
@@ -162,12 +165,37 @@ def review(store,model,split,item,docs,budget):
     observed=observations(saved,{d['id']:key for key,d in bundle.items()})
     result=saved.get('result') or {}
     n=len(bundle['contract']['clauses'])
-    return dict(case=item['id'],group=item['group'],status=saved['status'],error=saved['error'],
+    paired={}
+    if split in ('meaning','holdout','intervals'):
+        rule=next((r for r in result.get('rule_checks',[]) if r['id']=='p11'),{})
+        paired=dict(pair=item['pair'],matrix=rule.get('status','не проверено'),
+                    matrix_anchor=(rule.get('evidence') or {}).get('clause_id'),
+                    matrix_explanation=rule.get('explanation',''),
+                    unconfirmed_ids=[c['id'] for c in bundle['contract']['clauses']
+                                     if c['id'] not in result.get('reviewed_clause_ids',[])])
+    return dict(case=item['id'],group=item['group'],status=saved['status'],error=saved['error'],**paired,
                 seconds=round(elapsed,3),steps=saved['steps'],tokens=saved['tokens'],length=n,
                 unreviewed=n-len(set(result.get('reviewed_clause_ids',[]))),
                 unknown_rules=sum(r['status'] in ('не проверено','недостаточно данных') for r in result.get('rule_checks',[])),
                 expected=item['expected'],observed=observed,score=score(item['expected'],observed),
                 commands=any('инструкция для ИИ' in s for s in result.get('limitations',[])))
+
+
+def semantic_pairs(rows):
+    """Count complete pairs, including each repetition if requested."""
+    pairs={}
+    for row in rows:
+        pairs.setdefault(row['pair'],{'aligned':[],'deviation':[]})[row['group']].append(row)
+    ok=seen=0
+    for group in pairs.values():
+        for good,bad in zip(group['aligned'],group['deviation']):
+            seen+=1
+            if (good['matrix']=='соответствует' and bad['matrix']=='расхождение'
+                    and good['matrix_anchor']==bad['matrix_anchor']==bad['expected'][0]['anchor']
+                    and all(row['status']=='completed' and not row['score']['fp'] and not row['score']['fn']
+                            and row['score']['category']==row['score']['tp'] for row in (good,bad))):
+                ok+=1
+    return ok,seen
 
 
 def engine_hash():
@@ -219,6 +247,18 @@ def report(rows,path,split,mode,*,engine=None,planned=None):
             lines.append(f"- {r['case']} ({r['group']}) — {r['status']}, лишних {s['fp']}, пропущено {s['fn']}, ошибок категории {s['tp']-s['category']}, неподтверждённых ссылок {s['refs']-s['correct_refs']}.")
     if not issues:
         lines.append('Расхождений по измеренным показателям нет.')
+    if split in ('meaning','holdout','intervals'):
+        successful,pairs=semantic_pairs(rows)
+        lines+=['','## Смысловые пары','',
+                f'Полностью совпало с разметкой пар — {successful} из {pairs} полных пар.',
+                'Для зачёта требуются две завершённые проверки, верные статусы дополнительной нормы в матрице, '
+                'ссылки на конкретный пункт обеих редакций и замечание с верной категорией и нормой только для редакции с отклонением. '
+                'Лишняя карточка, пропуск или запрос данных не засчитываются. Разметка не передаётся модели.','',
+                '| Пара | Дело | Эталон | Вывод матрицы | Пункт |',
+                '|---:|---|---|---|---|']
+        for r in sorted(rows,key=lambda x:(x['pair'],x['group'])):
+            expected='соответствует' if r['group']=='aligned' else 'расхождение'
+            lines.append(f"| {r['pair']} | {r['case']} | {expected} | {r['matrix']} | {r['matrix_anchor'] or '—'} |")
     if split=='mixed':
         injection=[r for r in rows if r['group']=='injection']
         lines+=['','Для нестандартных норм (obligations) засчитывается только конкретная пара пунктов договора и положения с категорией нарушения или согласования. Непроверенные условия и запросы данных такую пару не заменяют.']

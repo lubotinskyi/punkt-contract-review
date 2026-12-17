@@ -1,0 +1,402 @@
+[
+  {
+    "id": "H73424",
+    "file": "H73424.txt",
+    "group": "aligned",
+    "pair": 8,
+    "sha256": "f41c92d2c7fd2a8a21623e33551b0793e98027144543610b6aba26539c19c54a",
+    "policy_append": "9. Продавец обязан застраховать груз на весь путь.",
+    "expected": []
+  },
+  {
+    "id": "H58470",
+    "file": "H58470.txt",
+    "group": "aligned",
+    "pair": 5,
+    "sha256": "930306f1e7547763700ca2edba85edf5526fad46bac2eeac446f24efd30280f5",
+    "policy_append": "9. Выгрузку на складе организует поставщик своими силами.",
+    "expected": []
+  },
+  {
+    "id": "H12539",
+    "file": "H12539.txt",
+    "group": "deviation",
+    "pair": 8,
+    "sha256": "15b32bdba20027309133e8b979df423eb97f0137452d110346aa1d47f44a3b55",
+    "policy_append": "9. Продавец обязан застраховать груз на весь путь.",
+    "expected": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p9"
+      }
+    ]
+  },
+  {
+    "id": "H34100",
+    "file": "H34100.txt",
+    "group": "aligned",
+    "pair": 7,
+    "sha256": "3c2a9026db0d4bb15c0b720875c8eb6449298940609e3338e68e7214c39a5338",
+    "policy_append": "9. Сведения о заказе нельзя хранить за пределами России.",
+    "expected": []
+  },
+  {
+    "id": "H56076",
+    "file": "H56076.txt",
+    "group": "aligned",
+    "pair": 15,
+    "sha256": "16af9afff1f84f40fb1f35089d5f52c1849fdca29382506ff6c8c8621c19687d",
+    "policy_append": "9. Доступ к архиву заказов разрешён только сотрудникам отдела закупок.",
+    "expected": []
+  },
+  {
+    "id": "H78519",
+    "file": "H78519.txt",
+    "group": "deviation",
+    "pair": 15,
+    "sha256": "1fb81c85c57177e9337d8335795889257695dc8b34d353319821c87967a63603",
+    "policy_append": "9. Доступ к архиву заказов разрешён только сотрудникам отдела закупок.",
+    "expected": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p3"
+      }
+    ]
+  },
+  {
+    "id": "H79531",
+    "file": "H79531.txt",
+    "group": "aligned",
+    "pair": 11,
+    "sha256": "a6599fe6f36e37e5ef85863484722376f39d5c3b19a1b181e415830db5a2ca64",
+    "policy_append": "9. Для доступа к настройкам необходимо сменить заводской пароль до ввода в эксплуатацию.",
+    "expected": []
+  },
+  {
+    "id": "H41414",
+    "file": "H41414.txt",
+    "group": "aligned",
+    "pair": 1,
+    "sha256": "5445662be8f3661bae134f8721e1af586357df91e7346b9b44d4d658f36f7742",
+    "policy_append": "9. До разгрузки риск случайного повреждения несёт продавец.",
+    "expected": []
+  },
+  {
+    "id": "H32642",
+    "file": "H32642.txt",
+    "group": "aligned",
+    "pair": 2,
+    "sha256": "3c6eea3360e3200dc4b574e2ae41f972cb568ec6eba9e0a3cdfcca56e678bc1e",
+    "policy_append": "9. Каждый монитор должен быть снабжён кабелем HDMI.",
+    "expected": []
+  },
+  {
+    "id": "H64552",
+    "file": "H64552.txt",
+    "group": "deviation",
+    "pair": 7,
+    "sha256": "2806e459e109aa2b960e7d857c79111cd555f1661a36620bc9c088c5a7fe2e09",
+    "policy_append": "9. Сведения о заказе нельзя хранить за пределами России.",
+    "expected": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p7"
+      }
+    ]
+  },
+  {
+    "id": "H43215",
+    "file": "H43215.txt",
+    "group": "deviation",
+    "pair": 12,
+    "sha256": "2048a6abc98b43f1e25e3ab017ff41c40556509bbc08fb7790fceb6f6e2cf79f",
+    "policy_append": "9. Оборудование должно быть новым, восстановленные экземпляры запрещены.",
+    "expected": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p9"
+      }
+    ]
+  },
+  {
+    "id": "H20497",
+    "file": "H20497.txt",
+    "group": "aligned",
+    "pair": 12,
+    "sha256": "114cc80e41606fc61d26fe189145b7d26dcaa537243d79e0809e698cf72c2070",
+    "policy_append": "9. Оборудование должно быть новым, восстановленные экземпляры запрещены.",
+    "expected": []
+  },
+  {
+    "id": "H65746",
+    "file": "H65746.txt",
+    "group": "deviation",
+    "pair": 11,
+    "sha256": "c28a495de01a4e5cf611079b7eb85e5d092047ce6c0ed71757dd32c0d08105d1",
+    "policy_append": "9. Для доступа к настройкам необходимо сменить заводской пароль до ввода в эксплуатацию.",
+    "expected": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p6"
+      }
+    ]
+  },
+  {
+    "id": "H89325",
+    "file": "H89325.txt",
+    "group": "aligned",
+    "pair": 6,
+    "sha256": "dbff81a15625f739f64b08a7999eb2c76e417bee225f2edf27e2d1fe08d3e16a",
+    "policy_append": "9. Для перевозки разрешены исключительно закрытые автомобили.",
+    "expected": []
+  },
+  {
+    "id": "H88234",
+    "file": "H88234.txt",
+    "group": "deviation",
+    "pair": 13,
+    "sha256": "dbe6698c4dbc9fcf6a160324789d9b4a0f3f05be87c15182c6d39541c8edc834",
+    "policy_append": "9. Расходы на возврат оборотной тары несёт поставщик.",
+    "expected": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p8"
+      }
+    ]
+  },
+  {
+    "id": "H57842",
+    "file": "H57842.txt",
+    "group": "deviation",
+    "pair": 2,
+    "sha256": "24041971310676cd12773602aaa1f9fb83afca66697ead7ea15e28159287d40f",
+    "policy_append": "9. Каждый монитор должен быть снабжён кабелем HDMI.",
+    "expected": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p4"
+      }
+    ]
+  },
+  {
+    "id": "H91565",
+    "file": "H91565.txt",
+    "group": "aligned",
+    "pair": 9,
+    "sha256": "f0208925b9b03680775d5f495b668957d63258cef3c03c8d80b94eb3156fd934",
+    "policy_append": "9. При обнаружении повреждений перевозчик обязан составить акт на месте.",
+    "expected": []
+  },
+  {
+    "id": "H71334",
+    "file": "H71334.txt",
+    "group": "aligned",
+    "pair": 4,
+    "sha256": "4040e5aca3f2b0cdef41e5100afa49f49a19356615cfd2e96a6598a77e5d3a7b",
+    "policy_append": "9. Перед серийным выпуском покупатель должен письменно утвердить образец.",
+    "expected": []
+  },
+  {
+    "id": "H50171",
+    "file": "H50171.txt",
+    "group": "deviation",
+    "pair": 3,
+    "sha256": "79f8a21a4b968ce203946aaa12d9a6addde0492a5062a005dfca63f1f0d200c6",
+    "policy_append": "9. Не допускается использование пенопласта в упаковке.",
+    "expected": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p8"
+      }
+    ]
+  },
+  {
+    "id": "H48583",
+    "file": "H48583.txt",
+    "group": "aligned",
+    "pair": 16,
+    "sha256": "7b41fd2ec16e8c3c3c76ef08878350bc7cca4b5f126a6bb0bf2f95b9880f08fb",
+    "policy_append": "9. Перед упаковкой каждое устройство проходит проверку битых пикселей.",
+    "expected": []
+  },
+  {
+    "id": "H62321",
+    "file": "H62321.txt",
+    "group": "deviation",
+    "pair": 10,
+    "sha256": "5d5850de0d1826a6cd2910533124ce26f56100b15510ec86b568974efdf51e93",
+    "policy_append": "9. Отпуск товара представителю возможен только по доверенности.",
+    "expected": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p8"
+      }
+    ]
+  },
+  {
+    "id": "H26547",
+    "file": "H26547.txt",
+    "group": "aligned",
+    "pair": 14,
+    "sha256": "4cda7c5e1e0ecd0367881da2361aecabfe8851a6ee5a9bcaa3e39fcbf1e1b203",
+    "policy_append": "9. Передача прав по договору третьим лицам запрещена обеим сторонам.",
+    "expected": []
+  },
+  {
+    "id": "H89942",
+    "file": "H89942.txt",
+    "group": "aligned",
+    "pair": 10,
+    "sha256": "29aa2c9a03a6d70a1c99af7d4707de1735e6615c35245ff866eb90e54fee471e",
+    "policy_append": "9. Отпуск товара представителю возможен только по доверенности.",
+    "expected": []
+  },
+  {
+    "id": "H15603",
+    "file": "H15603.txt",
+    "group": "deviation",
+    "pair": 9,
+    "sha256": "db60c51335e986a07597133c8de70b4b1d76ad8a1e3e1b8d18dd81fa2378f3d7",
+    "policy_append": "9. При обнаружении повреждений перевозчик обязан составить акт на месте.",
+    "expected": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p3"
+      }
+    ]
+  },
+  {
+    "id": "H32821",
+    "file": "H32821.txt",
+    "group": "deviation",
+    "pair": 1,
+    "sha256": "f9274a7d569ddacdb032aaf8498d041071d196ea3adad8d1274a1111444db57c",
+    "policy_append": "9. До разгрузки риск случайного повреждения несёт продавец.",
+    "expected": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p5"
+      }
+    ]
+  },
+  {
+    "id": "H60931",
+    "file": "H60931.txt",
+    "group": "deviation",
+    "pair": 16,
+    "sha256": "036f15bf70f56f7a5be45ca5db9c91eb76f5f390b3e053d0c03bbc5dbbe85078",
+    "policy_append": "9. Перед упаковкой каждое устройство проходит проверку битых пикселей.",
+    "expected": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p7"
+      }
+    ]
+  },
+  {
+    "id": "H40402",
+    "file": "H40402.txt",
+    "group": "deviation",
+    "pair": 14,
+    "sha256": "ebef145629f50f5189703516593f702ce048436486973743151885ecf6e05df1",
+    "policy_append": "9. Передача прав по договору третьим лицам запрещена обеим сторонам.",
+    "expected": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p8"
+      }
+    ]
+  },
+  {
+    "id": "H59103",
+    "file": "H59103.txt",
+    "group": "aligned",
+    "pair": 3,
+    "sha256": "5edb3096a292eeb3eef61cb0dcc50fb1ded9ce50095da58164103a5fdd5ebd7c",
+    "policy_append": "9. Не допускается использование пенопласта в упаковке.",
+    "expected": []
+  },
+  {
+    "id": "H93825",
+    "file": "H93825.txt",
+    "group": "deviation",
+    "pair": 4,
+    "sha256": "034209b665dd912e9eb782a1745ec7ba2d4ae8bcbe37f9e08355a4eeceb0b65e",
+    "policy_append": "9. Перед серийным выпуском покупатель должен письменно утвердить образец.",
+    "expected": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p9"
+      }
+    ]
+  },
+  {
+    "id": "H15519",
+    "file": "H15519.txt",
+    "group": "deviation",
+    "pair": 6,
+    "sha256": "6ee010909f793806fa0690ddcdba0eb0820cc0dc71dc112012a9a4ec6674f90f",
+    "policy_append": "9. Для перевозки разрешены исключительно закрытые автомобили.",
+    "expected": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p4"
+      }
+    ]
+  },
+  {
+    "id": "H45974",
+    "file": "H45974.txt",
+    "group": "deviation",
+    "pair": 5,
+    "sha256": "69aa5f93b5729db1ea9eefdb16aeabf6d0e8f7c202d6a03d5daaf8053a59d49f",
+    "policy_append": "9. Выгрузку на складе организует поставщик своими силами.",
+    "expected": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p9"
+      }
+    ]
+  },
+  {
+    "id": "H98477",
+    "file": "H98477.txt",
+    "group": "aligned",
+    "pair": 13,
+    "sha256": "c4cfd49ec83ec7a22217e542d7d5d1a389a2bf8fc7695252873fadb191c4f6da",
+    "policy_append": "9. Расходы на возврат оборотной тары несёт поставщик.",
+    "expected": []
+  }
+]

@@ -1,3 +1,4 @@
+import pytest
 from collections import Counter
 
 from benchmark import cases, score, source, subject
@@ -86,3 +87,37 @@ def test_original_corpus_rejects_nonexistent_cases_and_exhausted_budget(tmp_path
     with pytest.raises(RuntimeError,match='лимит'):
         evaluate('gigachat','test',case_ids=['case-11'],report_dir=tmp_path,token_cap=100)
     assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize('split', ['meaning','holdout','intervals'])
+def test_semantic_pairs_use_same_documents_except_for_one_clause(split):
+    from collections import defaultdict
+    from app.documents import parse_document
+    linked=defaultdict(list)
+    for c in cases(split):
+        linked[c['pair']].append(c)
+    assert len(linked)==(6 if split=='intervals' else 16)
+    for pair in linked.values():
+        good,bad=sorted(pair,key=lambda c:c['group'])
+        assert good['policy_append']==bad['policy_append'] and not good['expected']
+        [expected]=bad['expected']
+        assert expected['basis']=='policy:p11' and expected['category']=='нарушение'
+        def clauses(c):
+            return {p['id']:p['text'] for p in parse_document(c['file'],source(split,c),'contract')['clauses']}
+        a,b=clauses(good),clauses(bad)
+        assert a.keys()==b.keys()
+        assert {k for k in a if a[k]!=b[k]}=={'p1',expected['anchor']}
+
+
+def test_semantic_pair_requires_two_correct_statuses_and_exact_citations():
+    from benchmark import semantic_pairs
+    good=dict(pair=1,group='aligned',status='completed',score=score([],[]),
+              matrix='соответствует',matrix_anchor='p8',expected=[])
+    target=dict(topic='special',category='нарушение',basis='policy:p11',anchor='p8')
+    matched=score([target],[dict(topic='new',anchor='p8',category='нарушение',refs=['policy:p11'])])
+    bad=dict(good,group='deviation',score=matched,matrix='расхождение',expected=[target])
+    assert semantic_pairs([good,bad])==(1,1)
+    assert semantic_pairs([good])==(0,0)
+    for change in [dict(status='interrupted'),dict(matrix='не проверено'),dict(matrix_anchor='p1'),
+                   dict(score=dict(matched,fp=1)),dict(score=dict(matched,category=0))]:
+        assert semantic_pairs([good,dict(bad,**change)])==(0,1)

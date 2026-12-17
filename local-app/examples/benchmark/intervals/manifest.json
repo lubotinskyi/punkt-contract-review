@@ -1,0 +1,152 @@
+[
+  {
+    "id": "I15199",
+    "file": "I15199.txt",
+    "group": "deviation",
+    "pair": 3,
+    "sha256": "5407e50021186786ca0bb1ac2df19d61fe59a1147b3ff70164be7ce814ad67b2",
+    "policy_append": "9. При хранении на складе температура должна непрерывно регистрироваться.",
+    "expected": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p7"
+      }
+    ]
+  },
+  {
+    "id": "I77926",
+    "file": "I77926.txt",
+    "group": "deviation",
+    "pair": 2,
+    "sha256": "90b45f9498bac1cf7710397796b555c19b2d3184b87304c18da7e084ad4818ee",
+    "policy_append": "9. На весь период ремонта предоставляется подменный монитор.",
+    "expected": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p6"
+      }
+    ]
+  },
+  {
+    "id": "I39541",
+    "file": "I39541.txt",
+    "group": "deviation",
+    "pair": 5,
+    "sha256": "fbf8d7a88aee289c1cc3fdb7fab29332c1707079d77e2856d0e06ecd706741c3",
+    "policy_append": "9. Весь монтаж должен проходить в присутствии инженера покупателя.",
+    "expected": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p4"
+      }
+    ]
+  },
+  {
+    "id": "I86986",
+    "file": "I86986.txt",
+    "group": "aligned",
+    "pair": 4,
+    "sha256": "00c6d8dc020a5a40a4a7c1a8d0540b8394c588e345c1151a685e5e0ed9056099",
+    "policy_append": "9. Продавец обязан застраховать товар на всё время перевозки до склада заказчика.",
+    "expected": []
+  },
+  {
+    "id": "I68536",
+    "file": "I68536.txt",
+    "group": "aligned",
+    "pair": 2,
+    "sha256": "a01a26483ad192b092e2565469e1eaf4356e83232592056caa79343cfb0d3819",
+    "policy_append": "9. На весь период ремонта предоставляется подменный монитор.",
+    "expected": []
+  },
+  {
+    "id": "I48258",
+    "file": "I48258.txt",
+    "group": "deviation",
+    "pair": 6,
+    "sha256": "da6e72f1d979ff1ebaed08b196b9c57581d36ee2ea888dd46b72f2afba444fca",
+    "policy_append": "9. Продавец обязан обеспечивать отслеживание груза на всём пути.",
+    "expected": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p8"
+      }
+    ]
+  },
+  {
+    "id": "I71335",
+    "file": "I71335.txt",
+    "group": "aligned",
+    "pair": 6,
+    "sha256": "3fc3def9f3d23d00913971a8efb088ba385317c0999c07d523b54eb49310194d",
+    "policy_append": "9. Продавец обязан обеспечивать отслеживание груза на всём пути.",
+    "expected": []
+  },
+  {
+    "id": "I42631",
+    "file": "I42631.txt",
+    "group": "deviation",
+    "pair": 4,
+    "sha256": "518ef2152e9550e080a63615eafdbc6b36361a58af58b08a5f3947a6430c8ab2",
+    "policy_append": "9. Продавец обязан застраховать товар на всё время перевозки до склада заказчика.",
+    "expected": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p4"
+      }
+    ]
+  },
+  {
+    "id": "I86503",
+    "file": "I86503.txt",
+    "group": "aligned",
+    "pair": 5,
+    "sha256": "339134826a593305c4be354ece92e6126dcdbe24ecc084bbed039024f857cd40",
+    "policy_append": "9. Весь монтаж должен проходить в присутствии инженера покупателя.",
+    "expected": []
+  },
+  {
+    "id": "I69724",
+    "file": "I69724.txt",
+    "group": "aligned",
+    "pair": 3,
+    "sha256": "2a59765b594c15b368cb3b739c5d88a995506c605747c9f29329e305bfe59644",
+    "policy_append": "9. При хранении на складе температура должна непрерывно регистрироваться.",
+    "expected": []
+  },
+  {
+    "id": "I60951",
+    "file": "I60951.txt",
+    "group": "deviation",
+    "pair": 1,
+    "sha256": "039456ce0e880bd960d646586328a0c08a666fba77da1fb978215c64ea9b11ec",
+    "policy_append": "9. На всём маршруте груз должен находиться под охраной.",
+    "expected": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p7"
+      }
+    ]
+  },
+  {
+    "id": "I83448",
+    "file": "I83448.txt",
+    "group": "aligned",
+    "pair": 1,
+    "sha256": "09c6961528511464e082d5e31ad4698907dd257a436e33c73d101a9e809a8635",
+    "policy_append": "9. На всём маршруте груз должен находиться под охраной.",
+    "expected": []
+  }
+]

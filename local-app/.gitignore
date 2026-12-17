@@ -20,3 +20,9 @@ reports/**/dev-local.json
 reports/**/control-live.json
 reports/**/control-local.json
 reports/**/demo-results.json
+reports/**/meaning-local.json
+reports/**/meaning-live.json
+reports/**/holdout-local.json
+reports/**/holdout-live.json
+reports/**/intervals-live.json
+reports/**/intervals-local.json

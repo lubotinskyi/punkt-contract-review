@@ -118,7 +118,8 @@ class GigaChat:
                 raw=None
             if isinstance(raw,dict) and set(raw)=={'result'}:
                 raw=raw['result']
-            if isinstance(raw,dict) and set(raw)=={'summary','findings','limitations','reviewed_clause_ids','rule_checks'}:
+            common={'summary','limitations','reviewed_clause_ids','rule_checks'}
+            if isinstance(raw,dict) and set(raw) in (common|{'findings'}, common|{'additional_findings'}):
                 call={'name':'finish_review','arguments':{'result':raw}}
                 recovered=True
         if call:

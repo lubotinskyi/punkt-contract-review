@@ -456,3 +456,277 @@ def test_confirmed_payment_cannot_be_replaced_by_a_self_citation(tmp_path,kind):
     assert [r['document_id'] for r in item['evidence']]==[kit.policy['id']]
     if same:
         assert any(l['tool']=='verified_sources' for l in store.logs(t['id']))
+
+
+@pytest.mark.parametrize('which',['unrelated','only_new','linked','extra_guard','missing'])
+def test_draft_repeat_does_not_turn_other_policy_subject_into_a_second_advance(tmp_path,which):
+    text=BASE.replace('Аванс 20%', 'Аванс 50%')
+    extra='9. Гарантия возврата аванса должна быть указана отдельно.' if which in ('only_new','linked','extra_guard') else ''
+    store,t,kit=create(tmp_path,text,'gigachat',extra)
+    class Model:
+        def response(self,*args):
+            payload=demo_result(kit).model_dump()
+            issue=payload['findings'][0]
+            assert issue['id']=='advance'
+            proof=issue['evidence'][0]
+            targets={'unrelated':['p6','p9'],'only_new':['p11'],'linked':['p11'],'extra_guard':['p6','p11'],'missing':['p99']}
+            issue['evidence']=[dict(document_id=kit.policy['id'],clause_id=cid) for cid in targets[which]]
+            if which!='only_new':
+                issue['evidence'].append(proof)
+            return reply('finish_review',{'result':payload})
+    run_review(store,Model(),t['id'])
+    saved=store.task(t['id'])
+    assert saved['status']==('interrupted' if which=='missing' else 'completed')
+    issues=saved['result']['findings']
+    assert [r['clause_id'] for r in next(f for f in issues if f['id']=='advance')['evidence']]==['p5']
+    if which in ('unrelated','missing'):
+        assert len(issues)==1
+    else:
+        assert any('p11' in [e['clause_id'] for e in f['evidence']] for f in issues)
+
+
+def test_duplicate_numbered_lot_keeps_just_the_delivery_rule(tmp_path):
+    text=BASE+'\n8. Первая партия передаётся до 07.11.2027.\n9. Вторая партия передаётся до 11.11.2027.'
+    store,t,kit=create(tmp_path,text,'gigachat')
+    class Model:
+        def response(self,*args):
+            payload=demo_result(kit).model_dump()
+            [issue]=payload['findings']
+            assert issue['id']=='delivery-2'
+            issue['evidence'].extend(dict(document_id=kit.policy['id'],clause_id=key) for key in ['p4','p9'])
+            return reply('finish_review',{'result':payload})
+    run_review(store,Model(),t['id'])
+    saved=store.task(t['id'])
+    assert saved['status']=='completed'
+    [item]=saved['result']['findings']
+    assert item['id']=='delivery-2'
+    assert [r['clause_id'] for r in item['evidence']]==['p3']
+
+
+@pytest.mark.parametrize('kind',['written','vat','invalid','other'])
+def test_local_inconsistency_cannot_be_promoted_to_a_policy_violation(tmp_path,kind):
+    text=BASE.replace('400000 руб.', '400000 рублей, в том числе НДС 20% 20000 рублей.' if kind=='vat'
+                      else '400000 (пятьсот тысяч) рублей.')
+    store,t,kit=create(tmp_path,text,'gigachat')
+    class Model:
+        def response(self,*args):
+            payload=demo_result(kit).model_dump()
+            [issue]=payload['findings']
+            assert issue['id']==('vat-p7' if kind=='vat' else 'written-p7')
+            if kind!='vat':
+                issue.update(id='total',title='Разные суммы в числовом и словесном выражении')
+            issue.update(category='нарушение',explanation='В расчёте выявлено расхождение.')
+            if kind=='other':
+                issue.update(id='fee',title='Комиссия покупателя')
+            proof=issue['contract'].copy()
+            if kind=='invalid':
+                proof['clause_id']='p89'
+            issue['evidence']=[proof]
+            return reply('finish_review',{'result':payload})
+    run_review(store,Model(),t['id'])
+    saved=store.task(t['id'])
+    valid=kind in ('written','vat')
+    assert saved['status']==('completed' if valid else 'interrupted')
+    assert saved['steps']==(1 if valid else 3)
+    [item]=saved['result']['findings']
+    assert item['category']=='нужны данные' and not item['evidence']
+
+
+@pytest.mark.parametrize('role',['suppliers','related_policy','extra'])
+def test_registry_echo_does_not_invent_supplier_record(tmp_path,role):
+    text=BASE.replace('7707083893','7707083894')
+    store,t,kit=create(tmp_path,text,'gigachat','9. Поставщик подписывает реестр документов.' if role=='extra' else '')
+    class Model:
+        def response(self,*args):
+            payload=demo_result(kit).model_dump()
+            issue=next(f for f in payload['findings'] if f['id']=='supplier')
+            issue['explanation']='Проверить ИНН поставщика по справочнику.'
+            issue['evidence']=[dict(document_id=kit.policy['id'],clause_id='p11' if role=='extra' else 'p9')]
+            if role!='related_policy':
+                issue['evidence'].append(dict(document_id=kit.suppliers['id'],clause_id='p2'))
+            return reply('finish_review',{'result':payload})
+    run_review(store,Model(),t['id'])
+    saved=store.task(t['id'])
+    assert saved['status']=='completed'
+    items=[f for f in saved['result']['findings'] if f['id'].startswith('supplier')]
+    assert len(items)==(2 if role=='extra' else 1)
+    assert not next(f for f in items if f['id']=='supplier')['evidence']
+
+
+@pytest.mark.parametrize('bad',[False,True])
+def test_model_identifiers_are_scoped_to_the_current_set_and_restore_exact_policy(tmp_path,bad):
+    store,t,_=create(tmp_path,BASE+'\n8. Документы для оплаты передаются один раз в квартал.','gigachat')
+    policy=store.put_document(parse_document('Дополнение.txt','1. Реестр по оплате направляется ежемесячно.'.encode(),'policy'))
+    t=store.create(dict(t['request'],additional_policy_ids=[policy['id']]))
+    kit=Toolkit(store,t['request'])
+    class Model:
+        calls=0
+        def response(self,model,history,tools,*args):
+            self.calls+=1
+            if self.calls==1:
+                return reply('read_clause',{'document_id':'policy2','clause_id':'p1'})
+            payload=demo_result(kit).model_dump()
+            payload['findings']=[dict(id='obligation',category='нарушение',title='Периодичность отправки реестра',
+                explanation='Реестр передаётся реже, чем требуется.',contract=dict(clause_id='p9'),
+                evidence=[dict(document_id='policy9' if bad else 'policy2',clause_id='p1')])]
+            return reply('finish_review',{'result':payload})
+    client=Model()
+    run_review(store,client,t['id'])
+    saved=store.task(t['id'])
+    assert saved['status']==('interrupted' if bad else 'completed')
+    if not bad:
+        [issue]=saved['result']['findings']
+        assert issue['evidence'][0]==dict(document_id=policy['id'],clause_id='p1',quote='1. Реестр по оплате направляется ежемесячно.')
+    else:
+        assert not any(f['id']=='obligation' for f in saved['result']['findings'])
+    assert any(log['tool']=='read_clause' and log['arguments']['document_id']==policy['id'] for log in store.logs(t['id']))
+
+
+def test_model_uses_short_references_but_history_and_exports_keep_original_ids(tmp_path):
+    store,t,kit=create(tmp_path,BASE.replace('Аванс 20%', 'Аванс 50%'),'gigachat')
+    sent=[]
+    class Model:
+        def response(self,model,history,tools,*args):
+            sent.append(json.loads(history[0]['content']))
+            return reply('finish_review',{'result':dict(summary='Готово',findings=[],rule_checks=[],reviewed_clause_ids=['p1'],limitations=[])})
+    run_review(store,Model(),t['id'])
+    assert {d['id'] for d in sent[0]['documents']}=={'contract','policy','template','suppliers','specification'}
+    assert sent[0]['rules']['p3']['basis']=={'document_id':'policy','clause_id':'p3'}
+    assert sent[0]['confirmed_findings'][0]['sources'][0]['document_id']=='policy'
+    assert all(ident not in json.dumps(sent) for ident in kit.docs)
+    actual=store.task(t['id'])['result']['findings'][0]
+    assert actual['contract']['document_id']==kit.contract['id']
+    assert actual['evidence'][0]['document_id']==kit.policy['id']
+
+
+@pytest.mark.parametrize('which',['vat','written','total','promoted','other','invalid','wrong_total'])
+def test_matching_specification_total_does_not_duplicate_one_clause_calculation(tmp_path,which):
+    value='400000 рублей, в том числе НДС 20% 20000 рублей.' if which=='vat' else '400000 (пятьсот тысяч) рублей.'
+    if which=='wrong_total':
+        value=value.replace('400000','450000')
+    text=BASE.replace('400000 руб.',value)
+    store,t,kit=create(tmp_path,text,'gigachat')
+    class Model:
+        def response(self,*args):
+            payload=demo_result(kit).model_dump()
+            issue=next(i for i in payload['findings'] if i['id'].startswith(('vat-','written-')))
+            if which in ('total','promoted'):
+                issue.update(id='total',title='Разница между суммой цифрами и прописью')
+                if which=='promoted':
+                    issue['category']='нарушение'
+            issue['evidence']=[dict(document_id='policy',clause_id='p7'),
+                dict(document_id='specification',clause_id='p99' if which=='invalid' else 'p3')]
+            if which=='other':
+                issue.update(id='fee',title='Новая комиссия')
+            return reply('finish_review',{'result':payload})
+    run_review(store,Model(),t['id'])
+    saved=store.task(t['id'])
+    assert saved['status']==('interrupted' if which=='invalid' else 'completed')
+    items=saved['result']['findings']
+    if which=='wrong_total':
+        assert any(f['id']=='total' and f['category']=='нарушение' for f in items)
+    else:
+        assert len(items)==(2 if which=='other' else 1)
+    assert not next(f for f in items if f['id'] in ('vat-p7','written-p7'))['evidence']
+
+
+@pytest.mark.parametrize('both',[False,True])
+def test_agent_additions_are_validated_separately_from_server_calculations(tmp_path,both):
+    text=BASE.replace('Аванс 20%', 'Аванс 50%')+'\n8. Документы для оплаты передаются один раз в квартал.'
+    store,t,kit=create(tmp_path,text,'gigachat','9. Реестр документов по оплате направляется ежемесячно.')
+    fields=[]
+    class Model:
+        def response(self,model,history,tools,*args):
+            finish=next(t for t in tools if t['name']=='finish_review')
+            fields.append(finish['parameters']['properties']['result'])
+            payload=dict(summary='Отчёт',rule_checks=[],reviewed_clause_ids=['p9'],limitations=[],
+                 additional_findings=[dict(id='obligation',category='нарушение',title='Периодичность отправки реестра',
+                     explanation='Отправка реже требуемого.',contract=dict(clause_id='p9'),
+                     evidence=[dict(document_id='policy',clause_id='p11')])])
+            if both:
+                payload['findings']=[]
+            return reply('finish_review',{'result':payload})
+    run_review(store,Model(),t['id'])
+    saved=store.task(t['id'])
+    assert 'additional_findings' in fields[0]['required'] and 'findings' not in fields[0]['properties']
+    assert saved['status']==('interrupted' if both else 'completed')
+    if not both:
+        assert saved['steps']==1
+        assert {f['id'] for f in saved['result']['findings']}=={'advance','obligation'}
+        assert 'additional_findings' not in saved['result']
+
+
+@pytest.mark.parametrize('which',['same','different','unknown'])
+def test_server_internal_conflict_keeps_verified_pair_without_external_duplicate(tmp_path,which):
+    text=BASE+'\n8. Дата подписания договора 10.11.2027.\n9. Договор заключён 14 ноября 2027 года.'
+    store,t,kit=create(tmp_path,text,'gigachat')
+    class Model:
+        def response(self,*args):
+            payload=demo_result(kit).model_dump()
+            [issue]=payload['findings']
+            assert issue['id']=='signing-conflict-p9-p10'
+            if which=='different':
+                issue.update(id='unrelated',title='Другая обязанность')
+            issue['evidence']=[dict(document_id='policy',clause_id='p99' if which=='unknown' else 'p3')]
+            return reply('finish_review',{'result':payload})
+    run_review(store,Model(),t['id'])
+    saved=store.task(t['id'])
+    assert saved['status']==('interrupted' if which=='unknown' else 'completed')
+    findings=saved['result']['findings']
+    assert len(findings)==(2 if which=='different' else 1)
+    actual=next(f for f in findings if f['id']=='signing-conflict-p9-p10')
+    assert [r['document_id'] for r in actual['evidence']]==[kit.contract['id']]
+    assert actual['evidence'][0]['clause_id']=='p10'
+
+
+@pytest.mark.parametrize('which',['repeat','new','other'])
+def test_schedule_is_not_an_additional_advance_breach(tmp_path,which):
+    text=BASE+'\n8. Окончательный платёж 70%.'
+    store,t,kit=create(tmp_path,text,'gigachat','9. Должен быть приложен график.' if which=='new' else '')
+    class Model:
+        def response(self,*args):
+            payload=demo_result(kit).model_dump()
+            issue=payload['findings'][0]
+            assert issue['id']=='schedule'
+            issue.update(id='payment',title='Доли платежей',explanation='Сумма аванса и остатка меньше 100%.')
+            issue['evidence']=[dict(document_id='policy',clause_id='p5'),
+                               dict(document_id='template',clause_id='p6')]
+            if which=='new':
+                issue['evidence'].append(dict(document_id='policy',clause_id='p11'))
+            if which=='other':
+                issue.update(title='Условие об отсрочке',explanation='Требуется согласовать отсрочку.')
+            return reply('finish_review',{'result':payload})
+    run_review(store,Model(),t['id'])
+    saved=store.task(t['id'])
+    assert saved['status']=='completed'
+    ids={f['id'] for f in saved['result']['findings']}
+    assert 'schedule' in ids and ('payment' in ids)==(which!='repeat')
+
+
+@pytest.mark.parametrize('basis',['p11','p999'])
+def test_unfamiliar_obligation_keeps_real_sources_only(tmp_path,basis):
+    store,t,kit=create(tmp_path,BASE+'\n8. Ящики без пломб.','gigachat','9. Все ящики должны быть опломбированы.')
+    class Model:
+        def response(self,model,history,tools,instructions,budget):
+            if len(history)>1:
+                feedback=json.loads(history[-1]['output'])
+                assert feedback['rule_sources']=={'p11':dict(document_id='policy',clause_id='p11')}
+            packet=json.loads(history[0]['content'])
+            assert 'опломбированы' in packet['compare_first']['p11']
+            assert packet['contract_outline'][-1]['id']=='p9'
+            data=demo_result(kit).model_dump()
+            data['rule_checks']=[dict(id='p11',clause_id='p9',status='расхождение',explanation='Нет обязательных пломб.')]
+            data['findings']=[dict(id='p11',title='Пломбы',category='нарушение',explanation='Нет обязательных пломб.',
+                contract=dict(clause_id='p9'),evidence=[dict(document_id='policy',clause_id=basis)],
+                suggestion='Опломбировать каждый ящик.')]
+            return reply('finish_review',{'result':data})
+    run_review(store,Model(),t['id'])
+    saved=store.task(t['id'])
+    if basis=='p11':
+        assert saved['status']=='completed' and saved['steps']==1
+        [issue]=saved['result']['findings']
+        assert issue['id']=='obligation' and issue['contract']['clause_id']=='p9'
+        assert issue['evidence'][0]['quote'].endswith('опломбированы.')
+    else:
+        assert all(ref['clause_id']!='p999' for f in saved['result']['findings'] for ref in f['evidence'])
+        assert saved['steps']>1
