@@ -679,7 +679,7 @@ def test_server_internal_conflict_keeps_verified_pair_without_external_duplicate
     assert actual['evidence'][0]['clause_id']=='p10'
 
 
-@pytest.mark.parametrize('which',['repeat','new','other'])
+@pytest.mark.parametrize('which',['repeat','balance','new','other'])
 def test_schedule_is_not_an_additional_advance_breach(tmp_path,which):
     text=BASE+'\n8. Окончательный платёж 70%.'
     store,t,kit=create(tmp_path,text,'gigachat','9. Должен быть приложен график.' if which=='new' else '')
@@ -689,6 +689,9 @@ def test_schedule_is_not_an_additional_advance_breach(tmp_path,which):
             issue=payload['findings'][0]
             assert issue['id']=='schedule'
             issue.update(id='payment',title='Доли платежей',explanation='Сумма аванса и остатка меньше 100%.')
+            if which=='balance':
+                issue.update(contract=issue['evidence'][0],
+                             explanation='Аванс 20% и окончательный платёж 70% в сумме составляют 90% цены договора.')
             issue['evidence']=[dict(document_id='policy',clause_id='p5'),
                                dict(document_id='template',clause_id='p6')]
             if which=='new':
@@ -700,7 +703,7 @@ def test_schedule_is_not_an_additional_advance_breach(tmp_path,which):
     saved=store.task(t['id'])
     assert saved['status']=='completed'
     ids={f['id'] for f in saved['result']['findings']}
-    assert 'schedule' in ids and ('payment' in ids)==(which!='repeat')
+    assert 'schedule' in ids and ('payment' in ids)==(which in ('new','other'))
 
 
 @pytest.mark.parametrize('basis',['p11','p999'])
@@ -814,3 +817,59 @@ def test_focused_pass_only_marks_real_citations_and_cannot_drop_previous_finding
     else:
         assert any('Без отметки модели' in line for line in saved['result']['limitations'])
         assert not any(i['id'].startswith('gap-') for i in issues)
+
+
+def test_cross_references_use_printed_number_only_and_ignore_foreign_or_duplicate():
+    from app.terms import linked_clauses
+    raw=('Договор поставки\n1. См. п. 9.2 настоящего договора и пункт 8 положения.\n'
+         '8. Отгрузка по пункту 6.\n9.2. Упаковка на условиях пункта 1.\n6. Товар.\n6. Тара.')
+    doc=parse_document('contract.txt',raw.encode(),'contract')
+    assert linked_clauses(doc)=={'p2':{'9.2':'p4'},'p4':{'1':'p2'}}
+
+
+def test_missing_quality_points_to_real_acceptance_section(tmp_path):
+    text=BASE.replace('по количеству и качеству','по количеству')
+    store,t,kit=create(tmp_path,text)
+    run_review(store,None,t['id'])
+    result=store.task(t['id'])['result']
+    [issue]=result['findings']
+    assert issue['id']=='acceptance' and issue['contract']['clause_id']=='p8'
+    assert 'по качеству' in issue['explanation']
+
+
+def test_linked_sources_show_duties_and_correct_only_invalid_prose_numbers(tmp_path):
+    text=(BASE+'\n8. Перечень получателей доступен в пункте 9.\n'
+          '9. В перечень пункта 8 включены сторонние специалисты.\n'
+          '10. Покупатель предоставляет доступ к архиву первой партии 10.04.2027.')
+    store,t,kit=create(tmp_path,text,'gigachat','9. Только сотрудники покупателя могут получать доступ к архиву.')
+    class Model:
+        def response(self,model,history,tools,instructions,budget):
+            packet=json.loads(history[0]['content'])
+            assert packet['crossrefs']['p9']=={'9':'p10'}
+            assert packet['obligations']['p11']['party']=='покупатель'
+            assert 'парт' in packet['obligations']['p11']['scope']
+            return reply('finish_review',{'result':dict(summary='Есть замечание',limitations=[],
+                reviewed_clause_ids=[p['id'] for p in kit.contract['clauses']],findings=[],
+                rule_checks=[dict(id='p11',clause_id='p11',status='соответствует',
+                    explanation='Согласно пункту 11 договора доступ даёт покупатель. Пункт 11 положения не менялся.')])})
+    run_review(store,Model(),t['id'])
+    saved=store.task(t['id'])
+    assert saved['status']=='completed',saved['error']
+    assert saved['coverage']['p9']['linked']==['p10']
+    assert saved['coverage']['p10']['linked']==['p9']
+    assert saved['result']['rule_checks'][-1]['explanation']==(
+        'Согласно пункту 10 договора доступ даёт покупатель. Пункт 11 положения не менялся.')
+
+
+def test_separate_security_deposit_has_explicit_anchor_for_cumulative_threshold(tmp_path):
+    text=BASE+'\n8. Обеспечительный платёж 7%. Он возвращается и не засчитывается в оплату.'
+    rule='9. Суммарные платежи до отгрузки, засчитываемые в цену, свыше 20% допускаются только по согласованию.'
+    for variant,phrase in [('refundable',text),('unclear',text.replace('не засчитывается','засчитывается'))]:
+        store,t,_=create(tmp_path/variant,phrase,'demo',rule)
+        run_review(store,None,t['id'])
+        row=store.task(t['id'])['result']['rule_checks'][-1]
+        if variant=='refundable':
+            assert row['status']=='соответствует' and row['evidence']['clause_id']=='p9'
+            assert '20%' in row['explanation'] and 'не засчитывается' in row['explanation']
+        else:
+            assert row['status']!='соответствует'

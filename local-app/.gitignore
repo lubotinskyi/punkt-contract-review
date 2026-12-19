@@ -26,3 +26,6 @@ reports/**/holdout-local.json
 reports/**/holdout-live.json
 reports/**/intervals-live.json
 reports/**/intervals-local.json
+reports/**/*-live.json
+reports/**/*-local.json
+examples/benchmark/final/

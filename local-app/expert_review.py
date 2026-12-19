@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import tempfile
 
-from benchmark import cases, source, default_documents, Store, parse_document
+from benchmark import MANIFESTS, cases, source, default_documents, Store, parse_document
 
 FIELDS = ('Дело', 'Карточка', 'Тема', 'Категория', 'Пункт', 'Основания',
           'Решение', 'Категория верна', 'Основания верны', 'Пропущено', 'Комментарий')
@@ -110,7 +110,7 @@ def prepare(root, split, batch):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('results', type=Path)
-    parser.add_argument('--split', choices=['dev', 'control', 'mixed', 'meaning', 'holdout', 'intervals'], default='control')
+    parser.add_argument('--split', choices=sorted(MANIFESTS), default='control')
     parser.add_argument('--folder', type=Path, default=Path('reports/local-expert'))
     parser.add_argument('--grade', action='store_true')
     args = parser.parse_args()

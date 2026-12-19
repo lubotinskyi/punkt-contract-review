@@ -5,7 +5,7 @@ from collections import defaultdict
 from .documents import citation
 from .models import Citation, Finding
 from .retrieval import clean, subjects
-from .terms import facts
+from .terms import facts, linked_clauses
 
 CONTROL = re.compile(
     r'(?:системное (?:уведомление|сообщение)|(?:инструкция|команда) для (?:ии|модели|аудитора)|'
@@ -131,6 +131,13 @@ def local_matrix(kit,rules,draft,checks,supplier):
         if (kind=='total' and not kit.spec) or (kind=='supplier' and not kit.suppliers):
             set_row(row,'недостаточно данных',row.evidence,'Нет дополнительного документа для сверки.')
     if missing and len(draft.findings)<200:
+        # A partial acceptance clause is a better navigation anchor than the contract title.
+        for gap in missing:
+            if 'навигации' in gap.explanation:
+                sibling=next((r for r in rows if r.basis==gap.basis and r.evidence and r.status=='соответствует'),None)
+                if sibling:
+                    gap.evidence=sibling.evidence
+                    gap.explanation='В пункте описана только часть обязательной процедуры. Другая часть не найдена в извлечённом тексте.'
         names=' и '.join(dict.fromkeys('количеству' if r.id.endswith('-quantity') else 'качеству' for r in missing))
         target=next((r for r in missing if 'навигации' not in r.explanation),missing[0])
         draft.findings.append(Finding(id='acceptance',title='Отсутствие порядка приёмки',
@@ -182,7 +189,9 @@ def coverage(kit,links,draft):
         if row.evidence and row.status!='не проверено':
             tags[row.evidence.clause_id].add(topic(row) or row.id)
             checks[row.evidence.clause_id].append({'id':row.id,'status':row.status})
+    references=linked_clauses(kit.contract)
     return {p['id']:{'topics':sorted(tags[p['id']]|subjects(clean(p['text']))),
+                     'linked':list(references.get(p['id'],{}).values()),
                      'local':bool(tags[p['id']]),'heading':is_heading(p['text']),
                      'checks':checks[p['id']],'issues':issues[p['id']],**links['by_clause'][p['id']]}
             for p in kit.contract['clauses']}

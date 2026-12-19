@@ -196,3 +196,33 @@ def test_language_and_delivery_are_separate_obligations_in_one_rule():
     assert {k.split('-')[0] for k in findings}=={'language','accompany'}
     assert {f.contract.clause_id for f in findings.values()}=={'p1','p2'}
     assert all(f.evidence[0].quote==rule for f in findings.values())
+
+
+@pytest.mark.parametrize('clause,charged',[
+    ('Обязательная пусконаладка стоимостью 12 000 рублей оплачивается сверх общей стоимости договора.',True),
+    ('Стоимость обязательной установки 12 000 рублей входит в цену, отдельно не оплачивается.',False),
+    ('Обязательная перевозка 12 000 рублей не оплачивается сверх общей стоимости.',False),
+    ('Монтаж не обязателен и по запросу оплачивается отдельно в размере 12 000 рублей.',False),
+    ('Покупатель отдельно оплачивает обязательные работы за 12 000 руб.',True),
+])
+def test_mandatory_charge_with_stated_total(clause,charged):
+    issues=report('Общая стоимость договора 400000 руб.\n'+clause,spec='Итого 400000 руб.')
+    assert ('extra-cost-p2' in issues)==charged
+    if charged:
+        assert '412000' in issues['extra-cost-p2'].explanation
+
+
+@pytest.mark.parametrize('text,flag',[
+    ('До отгрузки дополнительно вносится сбор 8% цены договора. Сбор засчитывается в цену.',True),
+    ('До передачи товара покупатель дополнительно перечисляет невозвратный сбор 8% цены договора. Сумма засчитывается в оплату товара.',True),
+    ('До отправки вносится обеспечительный платёж 8%. Сумма не засчитывается в оплату и возвращается.',False),
+    ('До отгрузки вносится платёж за резервирование 8%. В счёт оплаты не засчитывается.',False),
+])
+def test_aggregate_payment_limit_and_refund(text,flag):
+    contract='Аванс 20%.\n'+text
+    policy='Аванс не более 20%.\nСуммарные платежи до передачи товара, засчитываемые в цену, свыше 20% допускаются только по согласованию.'
+    items=report(contract,policy)
+    assert set(items)==({'prepayment-p2'} if flag else set())
+    if flag:
+        assert items['prepayment-p2'].evidence[0].clause_id=='p2'
+        assert '28%' in items['prepayment-p2'].explanation

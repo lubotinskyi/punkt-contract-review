@@ -19,7 +19,7 @@ def amounts(document):
         return values
     clauses = {p['id']:p for p in document['clauses']}
     for f in facts(document):
-        if f.key not in CORE+ADDITIONAL+('balance',) or ':исключение' in f.scope:
+        if f.key not in CORE+ADDITIONAL+('balance','prepayments') or ':исключение' in f.scope:
             continue
         if f.key in ('advance','security','balance') and f.unit!='%':
             continue
@@ -83,6 +83,25 @@ def numeric_checks(contract,policy,spec=None):
     observed,limits,table=amounts(contract),amounts(policy),amounts(spec)
     signing={f.value for f in facts(contract) if f.key=='signing' and f.unit=='дата' and not f.scope}
     checks=[]
+    # Only the explicitly refundable, non-creditable deposit falls outside
+    # a limit on advances credited against price. Other fees need review.
+    if len(limits['prepayments'])==len(observed['security'])==len(observed['advance'])==1:
+        limit=limits['prepayments'][0]
+        deposit=observed['security'][0]
+        advance=observed['advance'][0]
+        norm=limit['source']['quote'].lower().replace('ё','е')
+        clause=deposit['source']['quote'].lower().replace('ё','е')
+        others=[p for p in contract['clauses'] if p['id'] not in
+                (advance['source']['clause_id'],deposit['source']['clause_id']) and
+                re.search(r'сбор\w*|взнос\w*|зач[её]т\w*|засчитыва\w*|удержива\w*|доплат\w*',p['text'],re.I)]
+        if (not others and limit['unit']=='%' and Decimal(advance['value'])<=Decimal(limit['value'])
+                and re.search(r'засчитываем\w* в (?:цену|оплату)',norm)
+                and re.search(r'свыше|не более|не превыш|максимум',norm)
+                and 'возвращается' in clause and 'не возвращается' not in clause
+                and re.search(r'не засчитывается в (?:цену|оплату)',clause)
+                and not re.search(r'кроме|исключени|частичн|вправе|если|при условии|удержива',clause)):
+            checks.append(dict(field='prepayments',status='ok',observed=[deposit],limits=[limit],
+                calendar=f"Аванс {advance['value']}% при лимите {limit['value']}%. Обеспечение возвращается и не засчитывается в цену."))
     for key in CORE+ADDITIONAL:
         norm=table[key] if key=='total' and spec else limits[key]
         if key in CORE or (observed[key] and norm):
@@ -207,8 +226,7 @@ def arithmetic(contract,policy,spec,other_policies=()):
                 issue['id']+=f'-policy{index}'
             yield issue
     if spec:
-        if not contract_amounts['total']:
-            yield from additional_costs(contract,spec)
+        yield from additional_costs(contract,spec,contract_amounts['total'])
         yield from spec_findings(contract,spec,contract_amounts['total'])
 
 
@@ -355,32 +373,42 @@ def spec_findings(contract,spec,totals):
 
 
 def linked_payments(contract,policy,observed):
-    limits=amounts(policy)['advance']
+    required=amounts(policy)
+    limits=required['prepayments'] or required['advance']
     if not observed['security'] or len(limits)!=1 or len(observed['advance'])>1:
         return
     limit=limits[0]
     for security in observed['security']:
         quote=security['source']['quote'].lower().replace('ё','е')
         if not (re.search(r'до (?:начала )?(?:отгрузки|поставки|передачи|отправки)',quote)
-                and re.search(r'засчитыва|зачет|в счет оплаты',quote)):
+                and re.search(r'засчитыва|зачет|в счет оплаты',quote)
+                and not re.search(r'не (?:подлежит зачету|засчитыва|входит)|без зачета|в том числе|из них',quote)):
             continue
         paid=Decimal(security['value'])+sum(Decimal(p['value']) for p in observed['advance'])
+        norm=limit['source']['quote'].lower().replace('ё','е')
+        if not re.search(r'свыше|не более|не превыш|максимум|не выше',norm):
+            continue
         if paid>Decimal(limit['value']):
+            decision='нарушение' if required['prepayments'] and 'согласован' not in norm else 'на согласование'
             yield notice('prepayment-'+security['source']['clause_id'],'Платёж до поставки засчитывается в цену',
                          security['source'],f"Если включить этот платёж в аванс, получится {paid}% при лимите {limit['value']}%. "
                          "Нужно уточнить назначение платежа и проверить отдельное согласование.",[limit['source']],
-                         'на согласование','Определить цель, порядок возврата и зачёта платежа. Подтвердить допустимый размер предоплаты.')
+                         decision,'Определить цель, порядок возврата и зачёта платежа. Подтвердить допустимый размер предоплаты.')
             return
 
 
-def additional_costs(contract,spec):
+def additional_costs(contract,spec,declared):
     totals=amounts(spec)['total']
     if len(totals)!=1:
         return
     total=totals[0]
     for p in contract['clauses']:
         t=p['text'].lower()
-        if 'обязател' not in t or not re.search(r'отдельн|сверх|дополнительн',t):
+        if ('обязател' not in t or not re.search(r'отдельн|сверх|дополнительн',t)
+                or re.search(r'не обязател|не оплачива|не взима|оплачива\w* отдельно не|входит в|включен[ао]? в|включён[ао]? в',t)):
+            continue
+        if declared and (not re.search(r'сверх|отдельно оплачива|оплачива\w* отдельно|дополнительно (?:оплачива|уплачива)',t)
+                         or len(declared)!=1 or declared[0]['value']!=total['value'] or declared[0]['unit']!=total['unit']):
             continue
         charge = re.search(rf'({DIGITS})\s*({CURRENCY})',t)
         if charge and currency(charge[2])==total['unit'] and number(charge[1])!=Decimal(total['value']):

@@ -66,6 +66,7 @@ LABELS = {
     'currency':'Валюта договора', 'penalty':'Неустойка', 'cap':'Предел ответственности',
     'inn':'ИНН', 'kpp':'КПП', 'account':'Расчётный счёт', 'bic':'БИК', 'address':'Адрес поставки',
     'specification':'Номер спецификации', 'security':'Обеспечительный платёж',
+    'prepayments':'Совокупные платежи до передачи товара',
     'balance':'Окончательный платёж', 'vat':'НДС', 'fine':'Штраф',
     'termination':'Уведомление о расторжении', 'change':'Изменение условий',
 }
@@ -240,7 +241,12 @@ def clause_facts(clause):
             if unit == '%':
                 key = last(PCT_SUBJECT, prefix)
                 if not key and re.search(r'до (?:начала )?(?:отгрузки|поставки|передачи|отправки)',phrase):
-                    key = 'security' if re.search('резервирован|обеспечительн',phrase) else 'advance'
+                    if re.search(r'(?:суммарн|совокупн)\w* (?:платеж|выплат)',phrase):
+                        key='prepayments'
+                    elif re.search(r'резервирован|обеспечительн|\bсбор\w*|\bвзнос\w*',phrase):
+                        key='security'
+                    else:
+                        key='advance'
                 if not key and re.search('предварительный платеж',prefix):
                     key = 'advance'
                 if key=='penalty' and re.search(r'ограничен|предел|не может превышать',prefix):
@@ -340,13 +346,56 @@ def conflicts(contract, extracted=None):
                    suggestion='Уточнить, к какому обязательству относится каждый пункт. Для одного обязательства закрепить единое условие в обоих пунктах.')
 
 
-def unresolved_references(contract):
-    """Only explicit internal references. Foreign standards have their own numbering."""
+def obligation_hints(clauses):
+    """Navigation hints for complex clauses, never a proof of compliance."""
+    hints={}
+    for clause in clauses:
+        if clause.get('partial'):
+            continue
+        text=clause['text'].lower().replace('ё','е')
+        lot=scope(text)
+        start=event(text)
+        exception=EXCEPTION.search(text)
+        if not (lot or start or exception or re.search(r'\b(?:засчитыва|возвраща|разреш|допуска|запрещ)',text)):
+            continue
+        # Do not infer the liable party from a mention in an indirect case.
+        actors=set(re.findall(r'\b(?:поставщик|продавец|покупатель|заказчик)\b',text))
+        info={'party':next(iter(actors)) if len(actors)==1 else '', 'scope':lot, 'event':start,
+              'exception':bool(exception),'topics':sorted({x.key for x in clause_facts(clause)})}
+        if any(info.values()):
+            hints[clause['id']]={k:v for k,v in info.items() if v}
+        if len(hints)>=30:
+            break
+    return hints
+
+
+def clause_numbers(contract):
     labels = defaultdict(list)
     for p in contract['clauses']:
         m = re.match(r'^\s*(?:(?:п(?:ункт)?\.?|§)\s*)?(\d+(?:\.\d+)*)(?:[.)]|\s)\s*',p['text'],re.I)
         if m:
             labels[m[1]].append(p)
+    return labels
+
+
+def linked_clauses(contract):
+    """Resolve a printed reference only when it has one unambiguous in-document target."""
+    labels=clause_numbers(contract)
+    result={}
+    for clause in contract['clauses']:
+        for m in re.finditer(r'(?:\bп(?:\.|ункт(?:у|ом|е|а)?)|§)\s*(\d+(?:\.\d+)*)\b',clause['text'],re.I):
+            if re.match(r'\s+(?:(?:настоящего|этого)\s+)?(?:приложения|положения|спецификации|ГОСТ|статьи|регламента|инструкции|закона|правил)',clause['text'][m.end():],re.I):
+                continue
+            if len(labels[m[1]])==1:
+                target=labels[m[1]][0]['id']
+                if target!=clause['id']:
+                    result.setdefault(clause['id'],{})[m[1]]=target
+    return result
+
+
+def unresolved_references(contract):
+    """Only explicit internal references. Foreign standards have their own numbering."""
+    labels=clause_numbers(contract)
     for clause in contract['clauses']:
         for m in re.finditer(r'\bп(?:\.|ункт(?:у|ом|е|а)?)\s*(\d+(?:\.\d+)*)\s+(?:настоящего|этого)\s+договора\b',
                              clause['text'],re.I):

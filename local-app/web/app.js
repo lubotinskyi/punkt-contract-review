@@ -738,6 +738,11 @@ function clauseAudit(row,clause){
   const rule=rules.find(r=>r.id===check.id);
   if(rule)panel.append(el('p','Правила · '+check.status+' — '+rule.requirement));
  }
+ for(const id of info.linked||[]){
+  const ref={document_id:current.request.contract_id,clause_id:id};
+  const link=el('button','Ссылка в договоре · '+refName(ref),'source-link linked-clause');
+  link.type='button';link.onclick=()=>highlight(id);panel.append(link);
+ }
  const refs=[...(info.rules||[]).map(id=>rules.find(r=>r.id===id)?.basis),
   ...(info.template||[]).map(id=>({document_id:current.request.template_id,clause_id:id}))];
  const seen=new Set();

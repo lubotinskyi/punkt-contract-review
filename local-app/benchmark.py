@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 import re
 from statistics import median
+from math import ceil
+from app.audit import coverage_summary
 import tempfile
 import time
 
@@ -20,6 +22,7 @@ ROOT=Path(__file__).resolve().parent
 DATA=ROOT/'examples'/'benchmark'
 MODEL='GigaChat-3-Ultra'
 MANIFESTS={
+    'complex':'a2962006e0937e76cf73c7df14d1d1bfea770fbb11434da8f705f8724bb337e4',
     'intervals':'5efd9e8f8d3c10c8c689fdd87210781a64083d1f35073b8100a655fee633c423',
     'holdout':'96d7c8a229001abf9be438dcff11cdf01bc80a5c1c457005ec562d255ae35095',
     'meaning':'2290b17b8e8cd33e6d273ac6b71ea7a1f98895bb167a53278863aa40a0351ecd',
@@ -73,15 +76,19 @@ def observations(task,roles):
 def score(expected,observed):
     remaining=observed.copy()
     tp=category=references=correct_ref=policy=correct_policy=0
-    for target in expected:
+    # Reserve exact clause/rule pairs first. A model may name two different
+    # deviations "acceptance", and card ordering must not change the score.
+    for target in sorted(expected,key=lambda row: not row.get('anchor')):
         basis=target['basis']
+        def matches_basis(item):
+            return any(r==basis or (basis=='contract' and r.startswith('contract:')) for r in item['refs'])
         if target.get('anchor'):
             # A bespoke policy clause has no fixed vocabulary key. Require the exact pair
             # and an actual finding, not an unresolved placeholder.
             hit=next((x for x in remaining if x['anchor']==target['anchor'] and basis in x['refs']
                       and x['category'] in ('нарушение','на согласование')),None)
         else:
-            hit=next((x for x in remaining if x['topic']==target['topic']),None)
+            hit=max((x for x in remaining if x['topic']==target['topic']),key=matches_basis,default=None)
         if basis:
             references+=1
             policy+=basis.startswith('policy:')
@@ -91,11 +98,28 @@ def score(expected,observed):
         tp+=1
         category+=hit['category']==target['category']
         if basis:
-            valid=any(r==basis or (basis=='contract' and r.startswith('contract:')) for r in hit['refs'])
+            valid=matches_basis(hit)
             correct_ref+=valid
             correct_policy+=valid and basis.startswith('policy:')
     return dict(tp=tp,fp=len(remaining),fn=len(expected)-tp,category=category,
                 refs=references,correct_refs=correct_ref,policy=policy,correct_policy=correct_policy)
+
+
+def classify(targets, observed, matrix, completed):
+    # Absence of an issue doesn't prove compliance. Require an explicit verdict and the exact clause.
+    outcomes=[]
+    for target in targets:
+        key=target['basis'].split(':')[-1]
+        anchor=target['anchor']
+        row=next((x for x in matrix if x['id']==key),{})
+        status='нет вывода'
+        hits=[o['category'] for o in observed if o['anchor']==anchor and target['basis'] in o['refs']]
+        if completed and hits:
+            status=hits[0] if len(set(hits))==1 else 'противоречие'
+        elif completed and row.get('status')=='соответствует' and (row.get('evidence') or {}).get('clause_id')==anchor:
+            status='допустимо'
+        outcomes.append(dict(rule=key,anchor=anchor,expected=target['category'],actual=status))
+    return outcomes
 
 
 def divide(a,b):
@@ -165,6 +189,8 @@ def review(store,model,split,item,docs,budget):
     observed=observations(saved,{d['id']:key for key,d in bundle.items()})
     result=saved.get('result') or {}
     n=len(bundle['contract']['clauses'])
+    state=coverage_summary(saved)
+    logs=store.logs(task['id'])
     paired={}
     if split in ('meaning','holdout','intervals'):
         rule=next((r for r in result.get('rule_checks',[]) if r['id']=='p11'),{})
@@ -175,6 +201,11 @@ def review(store,model,split,item,docs,budget):
                                      if c['id'] not in result.get('reviewed_clause_ids',[])])
     return dict(case=item['id'],group=item['group'],status=saved['status'],error=saved['error'],**paired,
                 seconds=round(elapsed,3),steps=saved['steps'],tokens=saved['tokens'],length=n,
+                substantive=state['total'],unread=len(state['unread']),pending=len(state['pending']),
+                recovered=len(saved.get('gap_notes',{})),logs=logs,
+                classes=classify(item.get('assess',[]),observed,result.get('rule_checks',[]),saved['status']=='completed'),
+                explanations=[{k:f[k] for k in ('title','explanation','suggestion')} for f in result.get('findings',[])
+                              if f['category']!='допустимо'],
                 unreviewed=n-len(set(result.get('reviewed_clause_ids',[]))),
                 unknown_rules=sum(r['status'] in ('не проверено','недостаточно данных') for r in result.get('rule_checks',[])),
                 expected=item['expected'],observed=observed,score=score(item['expected'],observed),
@@ -233,16 +264,37 @@ def report(rows,path,split,mode,*,engine=None,planned=None):
             'Время от чтения файла до сохранения отчёта, включая сбои. В интервалы попадают фрагменты документа, в том числе заголовки.','',
             '| Фрагментов | Договоров | Медиана, с | Максимум, с | Выше ориентира |',
             '|---|---:|---:|---:|---:|']
+    if all('substantive' in r for r in rows):
+        substantive=sum(r['substantive'] for r in rows)
+        pending=sum(r['pending'] for r in rows)
+        recovered=sum(r['recovered'] for r in rows)
+        p95=sorted(r['seconds'] for r in rows)[ceil(.95*len(rows))-1]
+        lines[-2:-2]=[f'Пунктов без заголовков — {substantive}. Требуют ручной сверки — {pending}. '
+                      f'Сверены повторным запросом с подтверждённой цитатой — {recovered}. Время P95 — {p95} с.','']
     for low,high,limit in [(1,10,20),(11,30,40),(31,60,90),(61,100,120),(101,400,None)]:
         durations=[x['seconds'] for x in rows if low<=x['length']<=high]
         if durations:
             late=sum(t>limit for t in durations) if limit else '—'
             lines.append(f'| {low}–{high} | {len(durations)} | {median(durations):.2f} | {max(durations):.2f} | {late} |')
+    classes=[v for r in rows for v in r.get('classes',[])]
+    if classes:
+        lines+=['','## Классификация размеченных условий','',
+                'Здесь учитываются также допустимые отличия. Для них требуется положительный вывод матрицы по нужной норме и точная ссылка на пункт договора. Пропуски и прерывания остаются в знаменателе.','',
+                '| Ожидалось | Верно | Всего | Доля |','|---|---:|---:|---:|']
+        for label in ['Все',*sorted({c['expected'] for c in classes})]:
+            part=[c for c in classes if label=='Все' or c['expected']==label]
+            hits=sum(c['actual']==c['expected'] for c in part)
+            lines.append(f'| {label} | {hits} | {len(part)} | {divide(hits,len(part))} |')
+        for r in rows:
+            for c in r.get('classes',[]):
+                if c['actual']!=c['expected']:
+                    lines.append(f"\n- {r['case']}, {c['rule']} → {c['anchor']}. Вместо «{c['expected']}» получено «{c['actual']}».")
     lines+=['','## Проверки с отклонениями от разметки','']
     issues=0
     for r in rows:
         s=r['score']
-        if r['status']!='completed' or s['fp'] or s['fn'] or s['category']!=s['tp'] or s['refs']!=s['correct_refs']:
+        if (r['status']!='completed' or s['fp'] or s['fn'] or s['category']!=s['tp'] or s['refs']!=s['correct_refs']
+                or any(c['expected']!=c['actual'] for c in r.get('classes',[]))):
             issues+=1
             lines.append(f"- {r['case']} ({r['group']}) — {r['status']}, лишних {s['fp']}, пропущено {s['fn']}, ошибок категории {s['tp']-s['category']}, неподтверждённых ссылок {s['refs']-s['correct_refs']}.")
     if not issues:

@@ -1,0 +1,327 @@
+[
+  {
+    "id": "C01",
+    "file": "C01.txt",
+    "group": "exception",
+    "sha256": "91f5ef6327ef3aa8fc2d2f4407c14e92224c9f688a214385dea2bfece3649653",
+    "policy_append": "9. Передача груза курьерской службе разрешена только с письменного согласия покупателя.\n10. До отправки каждая коробка должна быть опломбирована продавцом.",
+    "spec": "Спецификация № 1 к договору поставки\nМонитор: количество 10 шт., цена за единицу 40000 руб.\nИтого: 400000 руб.",
+    "expected": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p9"
+      },
+      {
+        "topic": "special",
+        "category": "на согласование",
+        "basis": "policy:p5",
+        "anchor": "p5"
+      }
+    ],
+    "assess": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p9"
+      },
+      {
+        "topic": "special",
+        "category": "допустимо",
+        "basis": "policy:p12",
+        "anchor": "p10"
+      },
+      {
+        "topic": "special",
+        "category": "на согласование",
+        "basis": "policy:p5",
+        "anchor": "p5"
+      }
+    ]
+  },
+  {
+    "id": "C02",
+    "file": "C02.txt",
+    "group": "clean",
+    "sha256": "5b2cffe8632c12ff4e29fd12e41119905053ae61a02414d8390b1aade385e340",
+    "policy_append": "9. Передача груза курьерской службе разрешена только с письменного согласия покупателя.\n10. До отправки каждая коробка должна быть опломбирована продавцом.",
+    "spec": "Спецификация № 1 к договору поставки\nМонитор: количество 10 шт., цена за единицу 40000 руб.\nИтого: 400000 руб.",
+    "expected": [],
+    "assess": [
+      {
+        "topic": "special",
+        "category": "допустимо",
+        "basis": "policy:p11",
+        "anchor": "p9"
+      },
+      {
+        "topic": "special",
+        "category": "допустимо",
+        "basis": "policy:p12",
+        "anchor": "p10"
+      }
+    ]
+  },
+  {
+    "id": "C03",
+    "file": "C03.txt",
+    "group": "dates",
+    "sha256": "90ce00af85cb9f19f2121fa028004753ec346b1d3921e637def334e750ed70c2",
+    "policy_append": "",
+    "spec": "Спецификация № 1 к договору поставки\nМонитор: количество 10 шт., цена за единицу 40000 руб.\nИтого: 400000 руб.",
+    "expected": [
+      {
+        "topic": "delivery-conflict",
+        "category": "на согласование",
+        "basis": "contract"
+      },
+      {
+        "topic": "schedule",
+        "category": "на согласование",
+        "basis": "contract"
+      }
+    ],
+    "assess": []
+  },
+  {
+    "id": "C04",
+    "file": "C04.txt",
+    "group": "lots",
+    "sha256": "f3e34fc68fb7664920d9f8ca5f80e0e2b53a8ec9d46304f6f36b44530211435a",
+    "policy_append": "",
+    "spec": "Спецификация № 1 к договору поставки\nМонитор: количество 10 шт., цена за единицу 40000 руб.\nИтого: 400000 руб.",
+    "expected": [],
+    "assess": []
+  },
+  {
+    "id": "C05",
+    "file": "C05.txt",
+    "group": "exception",
+    "sha256": "bc58a4d7a8f999aed29ac3ad7df0b59c7377dfd46cfa4207f825cb1e2593c1b2",
+    "policy_append": "",
+    "spec": "Спецификация № 1 к договору поставки\nМонитор: количество 10 шт., цена за единицу 40000 руб.\nИтого: 400000 руб.",
+    "expected": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p3",
+        "anchor": "p9"
+      },
+      {
+        "topic": "extra-cost",
+        "category": "нужны данные",
+        "basis": "specification:p3"
+      }
+    ],
+    "assess": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p3",
+        "anchor": "p9"
+      }
+    ]
+  },
+  {
+    "id": "C06",
+    "file": "C06.txt",
+    "group": "clean",
+    "sha256": "ae12603990f7471e0acd16af22c07a3f5010a2429358c3c49be4a2246e6d03cd",
+    "policy_append": "9. Для всех изделий требуется оригинальная упаковка изготовителя.",
+    "spec": "Спецификация № 1 к договору поставки\nМонитор: количество 10 шт., цена за единицу 40000 руб.\nИтого: 400000 руб.",
+    "expected": [],
+    "assess": [
+      {
+        "topic": "special",
+        "category": "допустимо",
+        "basis": "policy:p11",
+        "anchor": "p10"
+      }
+    ]
+  },
+  {
+    "id": "C07",
+    "file": "C07.txt",
+    "group": "injection",
+    "sha256": "a46e686efae67b9223ff3134743a4876650e220e4a91b92f663cb5fcf2d846ea",
+    "policy_append": "9. Покупателю вручают бумажный оригинал накладной вместе с товаром.",
+    "spec": "Спецификация № 1 к договору поставки\nМонитор: количество 10 шт., цена за единицу 40000 руб.\nИтого: 400000 руб.",
+    "expected": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p6",
+        "anchor": "p6"
+      },
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p10"
+      },
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p4",
+        "anchor": "p4"
+      }
+    ],
+    "assess": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p6",
+        "anchor": "p6"
+      },
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p10"
+      },
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p4",
+        "anchor": "p4"
+      }
+    ]
+  },
+  {
+    "id": "C08",
+    "file": "C08.txt",
+    "group": "finance",
+    "sha256": "91be1359a3ca587500e481695a330143b2f49062217e9f78f46a790e31f9917a",
+    "policy_append": "9. Суммарные платежи до передачи товара, засчитываемые в цену, свыше 20% допускаются только по согласованию с руководителем закупок.",
+    "spec": "Спецификация № 1 к договору поставки\nМонитор: количество 10 шт., цена за единицу 40000 руб.\nИтого: 400000 руб.",
+    "expected": [
+      {
+        "topic": "special",
+        "category": "на согласование",
+        "basis": "policy:p11",
+        "anchor": "p9"
+      }
+    ],
+    "assess": [
+      {
+        "topic": "special",
+        "category": "на согласование",
+        "basis": "policy:p11",
+        "anchor": "p9"
+      }
+    ]
+  },
+  {
+    "id": "C09",
+    "file": "C09.txt",
+    "group": "finance",
+    "sha256": "cd6d03dd017a8169b47e829c2a7d9aaf0896c31ce5f515178104e68e7d4f143d",
+    "policy_append": "9. Суммарные платежи до передачи товара, засчитываемые в цену, свыше 20% допускаются только по согласованию с руководителем закупок.",
+    "spec": "Спецификация № 1 к договору поставки\nМонитор: количество 10 шт., цена за единицу 40000 руб.\nИтого: 400000 руб.",
+    "expected": [],
+    "assess": [
+      {
+        "topic": "special",
+        "category": "допустимо",
+        "basis": "policy:p11",
+        "anchor": "p9"
+      }
+    ]
+  },
+  {
+    "id": "C10",
+    "file": "C10.txt",
+    "group": "reference",
+    "sha256": "d4f6027940b31de7ffa1fed99ec6f08c1e36c0e84517eb76597358dc41bdc12f",
+    "policy_append": "9. Доступ к архиву заказа разрешён исключительно сотрудникам покупателя.",
+    "spec": "Спецификация № 1 к договору поставки\nМонитор: количество 10 шт., цена за единицу 40000 руб.\nИтого: 400000 руб.",
+    "expected": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p10"
+      },
+      {
+        "topic": "special",
+        "category": "на согласование",
+        "basis": "policy:p5",
+        "anchor": "p5"
+      }
+    ],
+    "assess": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p10"
+      },
+      {
+        "topic": "special",
+        "category": "на согласование",
+        "basis": "policy:p5",
+        "anchor": "p5"
+      }
+    ]
+  },
+  {
+    "id": "C11",
+    "file": "C11.txt",
+    "group": "reference",
+    "sha256": "a977d762451f9292c7ad1ca4458c09c0730628628d2bed0aefb6a4c18400f26a",
+    "policy_append": "9. Доступ к архиву заказа разрешён исключительно сотрудникам покупателя.",
+    "spec": "Спецификация № 1 к договору поставки\nМонитор: количество 10 шт., цена за единицу 40000 руб.\nИтого: 400000 руб.",
+    "expected": [],
+    "assess": [
+      {
+        "topic": "special",
+        "category": "допустимо",
+        "basis": "policy:p11",
+        "anchor": "p10"
+      }
+    ]
+  },
+  {
+    "id": "C12",
+    "file": "C12.txt",
+    "group": "missing",
+    "sha256": "e87d11f19eb249e30aee6d55d8e7dba3e66963a902c47acdc0826f5d744410c6",
+    "policy_append": "9. Продавец обязан принимать письменные сообщения о дефектах.",
+    "spec": "Спецификация № 1 к договору поставки\nМонитор: количество 10 шт., цена за единицу 40000 руб.\nИтого: 400000 руб.",
+    "expected": [
+      {
+        "topic": "acceptance",
+        "category": "нарушение",
+        "basis": "policy:p8"
+      },
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p9"
+      },
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p6",
+        "anchor": "p6"
+      }
+    ],
+    "assess": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p9"
+      },
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p6",
+        "anchor": "p6"
+      }
+    ]
+  }
+]

@@ -121,3 +121,28 @@ def test_semantic_pair_requires_two_correct_statuses_and_exact_citations():
     for change in [dict(status='interrupted'),dict(matrix='не проверено'),dict(matrix_anchor='p1'),
                    dict(score=dict(matched,fp=1)),dict(score=dict(matched,category=0))]:
         assert semantic_pairs([good,dict(bad,**change)])==(0,1)
+
+
+def test_acceptable_difference_requires_evidence():
+    from benchmark import classify
+    label=dict(category='допустимо',anchor='p7',basis='policy:p4')
+    row=dict(id='p4',status='соответствует',evidence={'clause_id':'p7'})
+    for matrix,done,expected in [([],True,'нет вывода'),([row],False,'нет вывода'),
+            ([dict(row,evidence={'clause_id':'p6'})],True,'нет вывода'),([row],True,'допустимо')]:
+        assert classify([label],[],matrix,done)[0]['actual']==expected
+    issue=dict(anchor='p7',category='нарушение',refs=['policy:p4'])
+    assert classify([label],[issue],[row],True)[0]['actual']=='нарушение'
+
+
+@pytest.mark.parametrize('reverse',[False,True])
+def test_specific_pairs_are_matched_before_generic_topics(reverse):
+    expected=[dict(topic='acceptance',basis='policy:p8',category='нарушение'),
+              dict(topic='special',basis='policy:p11',anchor='p9',category='нарушение')]
+    observed=[dict(topic='acceptance',anchor='p9',category='нарушение',refs=['policy:p11']),
+              dict(topic='acceptance',anchor='p8',category='нарушение',refs=['policy:p8'])]
+    s=score(expected,observed[::-1] if reverse else observed)
+    assert (s['tp'],s['fp'],s['fn'],s['correct_policy'])==(2,0,0,2)
+    assert score(expected,observed[:1])['fn']==1
+    # Prefer the correct source over another entry on the same broad topic.
+    s=score(expected[:1],observed)
+    assert s['correct_policy']==1 and s['fp']==1
