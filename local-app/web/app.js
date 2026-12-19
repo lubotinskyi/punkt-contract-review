@@ -293,7 +293,7 @@ function renderReviewOverview(findings){
  const byEvidence=new Set(compliant.map(r=>r.evidence?.clause_id));
  $('contracttext').replaceChildren(...taskDocs[current.request.contract_id].clauses.map(clause=>{
   const finding=annotated.get(clause.id);
-  const status=finding?.category||(byEvidence.has(clause.id)?'соответствует':'');
+  const status=finding?.category||(byEvidence.has(clause.id)&&!current.coverage_summary?.unread.includes(clause.id)?'соответствует':'');
   const row=el('div',undefined,'clause');
   row.id='clause-'+clause.id;
   row.classList.toggle('selected',row.id===selected);
@@ -301,10 +301,10 @@ function renderReviewOverview(findings){
   const label=sourceName(clause);
   const head=el(finding?'button':'b',label,finding?'clause-jump':undefined);
   if(status)head.append(el('span',status,'review-chip'));
-  if(finding){head.onclick=()=>jumpToFinding(finding.id);row.onclick=e=>{if(!e.target.closest('button')&&!getSelection().toString())jumpToFinding(finding.id);};}
+  if(finding){head.onclick=()=>jumpToFinding(finding.id);row.onclick=e=>{if(!e.target.closest('button,details')&&!getSelection().toString())jumpToFinding(finding.id);};}
   row.dataset.issue=String(!!finding);
   row.dataset.id=clause.id;
-  row.append(head,el('span',clause.text));return row;
+  row.append(head,el('span',clause.text));clauseAudit(row,clause);return row;
  }));
  filterClauses();
 }
@@ -544,13 +544,14 @@ $('save').onclick=handle(async()=>{
   throw new Error('В заголовке протокола нужно не менее трёх символов.');
  }
  await writeTask('decisions',{revision:current.revision,findings:current.result.findings,
-                              lawyer_note:$('lawyer_note').value,protocol,corrections:current.corrections});
+                              lawyer_note:$('lawyer_note').value,manual_checks:current.manual_checks,protocol,corrections:current.corrections});
  notify('Правки сохранены. Проверьте протокол перед утверждением.');
 });
 $('approve').onclick=handle(async()=>{
  if(dirty||matrixDrafts)throw new Error('Сначала сохраните правки и замечания из матрицы');
  const count=current.result.findings.filter(f=>f.decision==='accepted').length;
- if(!confirm('Утвердить версию '+current.revision+'? В протоколе будет замечаний — '+count+'. Подтвердите, что вы ознакомились с ограничениями проверки.'))return;
+ const warning=$('coverage-gap').hidden?'':'Требуют сверки пунктов — '+pendingChecks().length+', правил без вывода — '+current.coverage_summary.open_rules.length+'.\n';
+ if(!confirm(warning+'Утвердить версию '+current.revision+'? В протоколе будет замечаний — '+count+'. Подтвердите, что вы ознакомились с ограничениями проверки.'))return;
  await writeTask('approve',{revision:current.revision});
  notify('Версия протокола подтверждена.');
 });
@@ -630,7 +631,7 @@ function updateDecisionBar() {
  }
  renderReviewOverview(findings);
  $('empty-findings').hidden = visible > 0 || current?.status !== 'completed';
- $('empty-findings').textContent = findings.length ? 'Для выбранного фильтра замечаний нет.' : 'В протоколе пока нет замечаний.';
+ $('empty-findings').textContent = findings.length ? 'Для выбранного фильтра замечаний нет.' : 'По выполненным проверкам замечаний нет.';
  const mismatches = (current?.result?.rule_checks || []).filter(rule => rule.status === 'расхождение');
  const alertId = 'matrix-discrepancies';
  $(alertId)?.remove();
@@ -678,38 +679,115 @@ function filterRules(){
  const rows=$('rule-checks').querySelectorAll('tbody tr');
  let visible=0;
  for(const row of rows){
-  row.hidden=filter!=='all'&&filter!==row.dataset.status;
+  row.hidden=filter==='open'?!['не проверено','недостаточно данных'].includes(row.dataset.status):filter!=='all'&&filter!==row.dataset.status;
   if(!row.hidden)visible++;
  }
  $('no-rules')?.remove();
  if(rows.length&&!visible){const none=el('p','Правил с таким статусом нет.');none.id='no-rules';$('rule-checks').append(none);}
 }
 $('rule-filter').onchange=filterRules;
-function renderCoverage(){
- const items=Object.values(current.coverage||{});
- const total=taskDocs[current.request.contract_id].clauses.length;
- const local=items.filter(c=>c.local).length;
- const ai=new Set(current.result?.reviewed_clause_ids||[]).size;
+function pendingChecks(){
+ const state=current.coverage_summary;
+ if(!state)return [];
+ const source=current.request.mode==='gigachat'?state.unread:Object.keys(current.coverage).filter(
+  key=>!current.coverage[key].heading&&!state.local.includes(key));
+ return source.filter(key=>!current.manual_checks?.[key]);
+}
+function renderGaps(){
+ const box=$('coverage-gap'), pending=pendingChecks();
+ const open=current.coverage_summary?.open_rules.length||0;
+ box.hidden=current.status!=='completed'||(!pending.length&&!open);
+ box.replaceChildren();
+ if(box.hidden)return;
+ box.append(el('strong','Проверка неполная'));
+ if(pending.length){
+  const button=el('button','Сверить пункты · '+pending.length+' ↗','source-link');
+  button.onclick=()=>{
+   $('clause-filter').value='pending';filterClauses();highlight(pending[0]);
+   const panel=$('clause-'+pending[0])?.querySelector('details');
+   if(panel)panel.open=true;
+  };
+  box.append(button);
+ }
+ if(open){
+  const button=el('button','Без вывода по правилам · '+open+' ↗','source-link');
+  button.onclick=()=>{showReviewTab('rules');$('rule-filter').value='open';filterRules();$('rule-filter').focus();};
+  box.append(button);
+ }
+}
+function clauseAudit(row,clause){
+ const info=current.coverage?.[clause.id],state=current.coverage_summary;
+ if(!info||!state||info.heading)return;
+ const key=clause.id;
+ const panel=el('details',undefined,'clause-audit');
+ const title=el('summary');
  const live=current.request.mode==='gigachat';
- $('coverage').hidden=!items.length;
- $('clause-filter').querySelector('[value=unread]').disabled=!live;
- $('clause-filter').querySelector('[value=manual]').disabled=!items.length;
- $('coverage-title').textContent='Покрытие фрагментов · локально '+local+'/'+total+(live?' · модель '+ai+'/'+total:'');
+ const local=state.local.includes(key);
+ const missing=live?state.unread.includes(key):!local;
+ const update=()=>{
+  const manual=current.manual_checks?.[key];
+  title.textContent=manual?'Сверено юристом':missing?'Нужна ручная сверка':'Что проверено';
+  panel.classList.toggle('needs-review',missing&&!manual);
+ };
+ update();panel.append(title);
+ panel.append(el('p',local?'Есть локальный вывод по условию.':info.local?'Условие распознано без локального вывода.':'Локального вывода нет.'));
+ const rules=current.result?.rule_checks||[];
+ if(live)panel.append(el('p',missing?'Модель не подтвердила чтение.':'Модель отметила пункт изученным. Это не гарантирует соответствие.'));
+ for(const check of info.checks||[]){
+  const rule=rules.find(r=>r.id===check.id);
+  if(rule)panel.append(el('p','Правила · '+check.status+' — '+rule.requirement));
+ }
+ const refs=[...(info.rules||[]).map(id=>rules.find(r=>r.id===id)?.basis),
+  ...(info.template||[]).map(id=>({document_id:current.request.template_id,clause_id:id}))];
+ const seen=new Set();
+ for(const ref of refs){
+  const doc=taskDocs[ref?.document_id];
+  if(!doc||seen.has(doc.id+'/'+ref.clause_id))continue;
+  if(!seen.size)panel.append(el('p','Похожие фрагменты для сравнения'));
+  seen.add(doc.id+'/'+ref.clause_id);
+  const link=el('button',doc.name+' · '+refName(ref),'source-link');
+  link.onclick=()=>showSource(doc,ref,link);panel.append(link);
+ }
+ const label=el('label','Итог ручной сверки · только для юриста');
+ const input=el('textarea');
+ input.rows=2;input.maxLength=500;input.value=current.manual_checks?.[key]||'';
+ input.disabled=current.status!=='completed';
+ input.placeholder='Запишите вывод или оставьте поле пустым';
+ input.oninput=()=>{
+  current.manual_checks??={};
+  if(input.value.trim())current.manual_checks[key]=input.value.trim();
+  else delete current.manual_checks[key];
+  update();renderGaps();markDirty(false);
+ };
+ label.append(input);panel.append(label);row.append(panel);
+}
+function renderCoverage(){
+ const state=current.coverage_summary;
+ const live=current.request.mode==='gigachat';
+ $('coverage').hidden=!state;
+ $('clause-filter').querySelector('[value=unread]').disabled=!live||!state;
+ for(const key of ['pending','manual'])$('clause-filter').querySelector('[value='+key+']').disabled=!state;
+ renderGaps();
+ if(!state)return;
+ const {total,headings,local,unread}=state;
+ $('coverage-title').textContent='Локальный вывод · '+local.length+'/'+total+(live?' · модель отметила '+(total-unread.length)+'/'+total:'');
  const box=$('coverage-info');
- box.replaceChildren(el('p','Локальный вывод означает, что сервис распознал условие или связал фрагмент с правилом. Это не гарантирует соответствие.'));
- if(live)box.append(el('p','Модель не подтвердила чтение '+(total-ai)+' из '+total+' фрагментов. В число фрагментов входят и заголовки.'));
+ box.replaceChildren(el('p','Пунктов с условиями — '+total+'. Заголовков вне подсчёта — '+headings+'.'));
+ box.append(el('p','Откройте подробности под пунктом для сверки оснований. Локальный вывод касается отдельных условий.'));
+ if(live)box.append(el('p','Без отметки модели — '+unread.length+'. Ручная сверка не меняет этот показатель.'));
  else box.append(el('p','Проверка по правилам прошла без вызова модели.'));
  if((current.request.additional_policy_ids||[]).length)
   box.append(el('p','Положения сверены отдельно. Приоритет редакций определяет юрист.'));
 }
 function filterClauses(){
  const value=$('clause-filter').value;
- const read=new Set(current.result?.reviewed_clause_ids||[]);
+ const pending=new Set(pendingChecks()),state=current.coverage_summary;
  const area=$('contracttext');
  let visible=0;
  for(const row of area.querySelectorAll('.clause')){
   const id=row.dataset.id;
-  row.hidden=value==='issues'&&row.dataset.issue!=='true'||value==='manual'&&!!current.coverage?.[id]?.local||value==='unread'&&read.has(id);
+  row.hidden=value==='issues'&&row.dataset.issue!=='true'||value==='pending'&&!pending.has(id)||
+   value==='manual'&&(current.coverage?.[id]?.heading||state?.local.includes(id))||value==='unread'&&!state?.unread.includes(id);
   if(!row.hidden)visible++;
  }
  $('no-clauses')?.remove();

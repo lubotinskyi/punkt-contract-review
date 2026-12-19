@@ -170,3 +170,26 @@ def test_secondary_policy_applies_non_numeric_bans_and_acceptance(workspace):
     assert issues['change-policy2']['evidence'][0]['document_id']==extra['id']
     assert {e['document_id'] for e in issues['acceptance']['evidence']}=={body['policy_id'],extra['id']}
     assert 'количеству и качеству.' in issues['acceptance']['explanation']
+
+
+def test_manual_check_is_internal_versioned_and_bound_to_clause(workspace):
+    api,store,body=workspace
+    path,t=submit(api,body)
+    approved=accept_first(api,path,t)
+    assert api.post(path+'/approve',json={'revision':2}).status_code==200
+    data=dict(revision=2,findings=approved['result']['findings'])
+    for invalid in ({'p999':'что-то'},{'p2':'   '}):
+        assert api.post(path+'/decisions',json=dict(data,manual_checks=invalid)).status_code==400
+    note='Ручная проверка руководителем отдела'
+    change=dict(data,manual_checks={'p2':note})
+    saved=api.post(path+'/decisions',json=change).json()
+    assert not saved['approved'] and saved['revision']==3 and saved['manual_checks']=={'p2':note}
+    assert api.post(path+'/decisions',json=change).status_code==400
+    assert api.get(path+'/export/docx').status_code==403
+    assert api.post(path+'/approve',json={'revision':3}).status_code==200
+    assert note in as_text(api.get(path+'/export/sheet').content)
+    assert note not in as_text(api.get(path+'/export/docx').content)
+    assert api.get(path+'/export/json').json()['manual_checks']=={'p2':note}
+    task=store.task(t['id'])
+    task['manual_checks']['p2']='Замена'
+    assert not store.approved(task)

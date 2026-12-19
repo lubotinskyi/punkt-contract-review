@@ -730,3 +730,37 @@ def test_unfamiliar_obligation_keeps_real_sources_only(tmp_path,basis):
     else:
         assert all(ref['clause_id']!='p999' for f in saved['result']['findings'] for ref in f['evidence'])
         assert saved['steps']>1
+
+
+def test_zero_findings_does_not_mean_full_review(tmp_path):
+    text=BASE+'\n8. Архив заказа доступен внешним консультантам.'
+    store,t,kit=create(tmp_path,text,'gigachat')
+    class Model:
+        def response(self,*args):
+            data=demo_result(kit).model_dump()
+            data['reviewed_clause_ids']=[f'p{i}' for i in range(2,9)]
+            return reply('finish_review',{'result':data})
+    run_review(store,Model(),t['id'])
+    saved=store.task(t['id'])
+    assert saved['status']=='completed' and not saved['result']['findings']
+    assert saved['coverage']['p1']['heading'] and not saved['coverage']['p9']['heading']
+    assert not saved['coverage']['p9']['checks']
+    assert saved['coverage']['p3']['checks']
+    from app.audit import coverage_summary
+    status=coverage_summary(saved)
+    assert status['unread']==status['pending']==['p9'] and status['total']==8
+    saved['manual_checks']={'p9':'Доступ проверен.'}
+    assert coverage_summary(saved)['pending']==[] and coverage_summary(saved)['unread']==['p9']
+
+
+@pytest.mark.parametrize('title,heading',[
+    ('Договор поставки оборудования № 221/Б',True),
+    ('Приложение № 2',True),
+    ('Договор поставки № 18 от 12.02.2026',False),
+    ('Договор поставки заключается на год',False),
+    ('Договор поставки. ООО «Альфа» обязуется отгрузить груз.',False),
+    ('5. Цена',False),
+])
+def test_heading_must_not_hide_obligations(title,heading):
+    from app.audit import is_heading
+    assert is_heading(title)==heading

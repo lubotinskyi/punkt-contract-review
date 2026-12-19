@@ -145,15 +145,46 @@ def local_matrix(kit,rules,draft,checks,supplier):
     return draft
 
 
+def is_heading(text):
+    # Only skip unambiguous standalone titles. Dates and recitals may change obligations.
+    return bool(re.fullmatch(
+        r'(?:договор(?: поставки(?: оборудования| товара| товаров)?)?|приложение|спецификация)'
+        r'(?:\s*№\s*[\w/-]{1,32})?', ' '.join(text.split()), re.I))
+
+
+def coverage_summary(task):
+    detail=task.get('coverage',{})
+    ids=[k for k,v in detail.items() if not v.get('heading')]
+    result=task.get('result') or {}
+    read=set(result.get('reviewed_clause_ids',[]))
+    manual=task.get('manual_checks',{})
+    local=[k for k in ids if detail[k].get('checks') or detail[k].get('issues')]
+    live=task['request']['mode']=='gigachat'
+    unread=[k for k in ids if k not in read] if live else []
+    gaps=unread if live else [k for k in ids if k not in local]
+    return dict(total=len(ids),headings=len(detail)-len(ids),local=local,unread=unread,
+                pending=[k for k in gaps if k not in manual],
+                open_rules=[r['id'] for r in result.get('rule_checks',[])
+                            if r['status'] in ('не проверено','недостаточно данных')])
+
+
 def coverage(kit,links,draft):
     tags=defaultdict(set)
+    checks=defaultdict(list)
+    issues=defaultdict(list)
+    for f in draft.findings:
+        for ref in [f.contract,*f.evidence]:
+            if ref.document_id==kit.contract['id']:
+                issues[ref.clause_id].append(f.id)
     for f in facts(kit.contract):
         tags[f.clause].add(f.key)
     for row in draft.rule_checks:
         if row.evidence and row.status!='не проверено':
             tags[row.evidence.clause_id].add(topic(row) or row.id)
+            checks[row.evidence.clause_id].append({'id':row.id,'status':row.status})
     return {p['id']:{'topics':sorted(tags[p['id']]|subjects(clean(p['text']))),
-                     'local':bool(tags[p['id']]),**links['by_clause'][p['id']]}
+                     'local':bool(tags[p['id']]),'heading':is_heading(p['text']),
+                     'checks':checks[p['id']],'issues':issues[p['id']],**links['by_clause'][p['id']]}
             for p in kit.contract['clauses']}
 
 

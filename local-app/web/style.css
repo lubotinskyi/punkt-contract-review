@@ -322,3 +322,13 @@ body,button,.button,input,select,textarea,.folio-brand,.folio-nav nav,.folio-bot
 @media(max-width:680px){
  #review .review-kpis button.review-chip{font-size:.75rem;padding:4px 6px}
 }
+
+#coverage-gap:not([hidden]){display:flex;align-items:center;gap:6px 16px;flex-wrap:wrap;border-top:1px solid #b6cabb;margin-top:12px;padding-top:10px;font-size:.925rem}
+#coverage-gap strong,.clause-audit.needs-review summary{color:#80450b}
+#review .clause-audit{margin:8px 0 0;font:400 .875rem/1.45 "Segoe UI",Arial,sans-serif;cursor:auto}
+#review .clause-audit summary{cursor:pointer;width:fit-content;font-weight:600;padding-block:4px}
+#review .clause-audit[open]{background:#ffffffad;border-radius:8px;padding:10px}
+#review .clause-audit p{margin:6px 0;font-size:inherit}
+#review .clause-audit button{display:block;text-align:left;overflow-wrap:anywhere;white-space:normal}
+#review .clause-audit label{display:block;margin-top:10px;font-size:inherit}
+#review .clause-audit textarea{width:100%;margin-top:5px;font:inherit;min-height:72px}

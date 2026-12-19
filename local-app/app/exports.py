@@ -6,6 +6,7 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Inches, Pt, RGBColor
 from .models import ProtocolTemplate
+from .audit import coverage_summary
 
 MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
 DECISIONS = {'accepted':'Включено', 'rejected':'Отклонено', 'pending':'Без решения'}
@@ -168,6 +169,12 @@ def review_sheet(task, store):
         if request['mode']=='gigachat':
             reviewed=len(set(result['reviewed_clause_ids']))
             doc.add_paragraph(f'Модель отметила изученными {reviewed} из {total} фрагментов.')
+        state=coverage_summary(task)
+        if state['pending']:
+            names=[label({'document_id':request['contract_id'],'clause_id':key}) for key in state['pending']]
+            labeled(doc,'Требуют ручной сверки',', '.join(names))
+        for key,note in task.get('manual_checks',{}).items():
+            labeled(doc,'Сверено юристом · '+label({'document_id':request['contract_id'],'clause_id':key}),note)
     ids=[request.get(k) for k in ('contract_id','template_id','policy_id','supplier_id','specification_id')]
     for key in ids+request.get('additional_policy_ids',[]):
         if key:

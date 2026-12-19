@@ -46,6 +46,7 @@ class Decisions(BaseModel):
     revision: int
     findings: list[Finding] = Field(max_length=200)
     lawyer_note: str = Field(default='', max_length=5000)
+    manual_checks: dict[str, str] | None = Field(default=None, max_length=400)
     protocol: ProtocolTemplate | None = None
     corrections: dict[str, Literal['pending', 'fixed', 'open']] | None = None
 

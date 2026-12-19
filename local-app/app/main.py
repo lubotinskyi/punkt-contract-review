@@ -8,6 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from release import VERSION, build_id, instance_id
 from .exports import MIME, protocol_data, protocol_word, review_sheet
+from .audit import coverage_summary
 from .versions import snapshot
 from .storage import Store
 from .giga import GigaChat
@@ -95,6 +96,8 @@ def create_app(data_dir=None,oauth_client=None):
         for key in ('history','validated_draft','repair','read_requests','finish_only'):
             t.pop(key,None)
         t['approved']=store.approved(t)
+        if t.get('coverage'):
+            t['coverage_summary']=coverage_summary(t)
         return t
 
     @app.post('/api/tasks')
@@ -171,6 +174,12 @@ def create_app(data_dir=None,oauth_client=None):
             result=ReviewResult.model_validate({**t['result'],'findings':[f.model_dump() for f in body.findings]})
             kit=Toolkit(store,t['request']);validation=validate_result(result,kit.docs,kit.contract)
             if not validation['valid']:raise ValueError('; '.join(validation['errors']))
+            if body.manual_checks is not None:
+                for key,note in body.manual_checks.items():
+                    info=t.get('coverage',{}).get(key)
+                    if not info or info.get('heading') or not 1<=len(note.strip())<=500:
+                        raise ValueError('Укажите существующий пункт и итог ручной сверки от 1 до 500 символов.')
+                t['manual_checks']={key:note.strip() for key,note in body.manual_checks.items()}
             if body.protocol is not None:
                 t['protocol']=body.protocol.model_dump()
             if body.corrections is not None:
@@ -215,6 +224,7 @@ def create_app(data_dir=None,oauth_client=None):
         if format=='json':
             payload={'title':t['request']['title'],'mode':t['request']['mode'],'result':t['result'],'lawyer_note':t['lawyer_note'],'approval':t['approval']}
             payload.update(revision=t['revision'],coverage=t.get('coverage',{}),protocol=protocol_data(t),
+                           manual_checks=t.get('manual_checks',{}),coverage_summary=coverage_summary(t),
                            baseline=t.get('baseline'),corrections=t.get('corrections',{}))
             return Response(json.dumps(payload,ensure_ascii=False,indent=2),media_type='application/json',headers={'Content-Disposition':'attachment; filename="review.json"'})
         if format=='docx':

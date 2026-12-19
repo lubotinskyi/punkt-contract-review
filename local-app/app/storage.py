@@ -151,7 +151,7 @@ class Store:
     @staticmethod
     def fingerprint(t):
         payload={'result':t['result'],'note':t['lawyer_note'],'request':t['request'],'revision':t['revision']}
-        for key in ('protocol','baseline','corrections'):
+        for key in ('protocol','baseline','corrections','manual_checks'):
             if key in t:
                 payload[key]=t[key]
         return digest(payload)
