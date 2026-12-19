@@ -173,6 +173,8 @@ def review_sheet(task, store):
         if state['pending']:
             names=[label({'document_id':request['contract_id'],'clause_id':key}) for key in state['pending']]
             labeled(doc,'Требуют ручной сверки',', '.join(names))
+        for key,note in task.get('gap_notes',{}).items():
+            labeled(doc,'Повторная сверка · '+label({'document_id':request['contract_id'],'clause_id':key}),note)
         for key,note in task.get('manual_checks',{}).items():
             labeled(doc,'Сверено юристом · '+label({'document_id':request['contract_id'],'clause_id':key}),note)
     ids=[request.get(k) for k in ('contract_id','template_id','policy_id','supplier_id','specification_id')]

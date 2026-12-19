@@ -37,7 +37,7 @@ def test_cancel_after_request_records_usage_and_allows_resume(tmp_path):
     assert saved['result'] and saved['diagnostic']['action']
     assert not any(log['tool']=='search_contract' for log in store.logs(t['id']))
     app.state.oauth.response=lambda *args:reply('finish_review',{'result':{
-        'summary':'Проверка', 'limitations':[], 'reviewed_clause_ids':[], 'rule_checks':[], 'findings':[]}})
+        'summary':'Проверка', 'limitations':[], 'reviewed_clause_ids':[p['id'] for p in kit.contract['clauses']], 'rule_checks':[], 'findings':[]}})
     assert api.post(path+'/resume',headers=headers).status_code==200
     for _ in range(250):
         saved=api.get(path).json()
@@ -137,7 +137,7 @@ def test_full_json_fallback_passes_the_same_gate(tmp_path):
     from app.giga import GigaChat
     store,t,kit=create(tmp_path,BASE.replace('Поставка 30','Поставка 50'),'gigachat')
     client=GigaChat(tmp_path,object())
-    result=dict(summary='Итог',findings=[],rule_checks=[],limitations=[],reviewed_clause_ids=['p1'])
+    result=dict(summary='Итог',findings=[],rule_checks=[],limitations=[],reviewed_clause_ids=[p['id'] for p in kit.contract['clauses']])
     def respond(method,path,**kwargs):
         return {'choices':[{'message':{'content':json.dumps({'result':result})},'finish_reason':'stop'}],
                 'usage':{'total_tokens':423}}

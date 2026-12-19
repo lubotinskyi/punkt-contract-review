@@ -75,6 +75,20 @@ class GigaChat:
         self.catalog_until=time.monotonic()+120
         return self.catalog
 
+    def review_gaps(self, model, packet, instructions, budget):
+        fields={'clause_id':{'type':'string','enum':list(packet['clauses'])},
+                'excerpt':{'type':'string','description':'Точный отрывок данного пункта на 3–7 слов.'},
+                'explanation':{'type':'string','description':'Что конкретно требует этот пункт, есть ли исключение?'},
+                'status':{'type':'string','enum':['без нового замечания','нарушение','на согласование','нужны данные']},
+                'rule_id':{'type':'string','enum':['',*packet['rules']]},
+                'suggestion':{'type':'string'}}
+        checks={'type':'array','items':{'type':'object','properties':fields,
+                 'required':['clause_id','excerpt','explanation','status','rule_id']}}
+        tool={'name':'check_clauses','description':'Сверить пропущенные пункты с требованиями',
+              'parameters':{'type':'object','properties':{'checks':checks},'required':['checks']}}
+        return self.response(model,[{'role':'user','content':json.dumps(packet,ensure_ascii=False,separators=(',',':'))}],
+                             [tool],instructions,budget)
+
     def response(self, model, history, tools, instructions, budget):
         messages = [{"role": "system", "content": instructions}]
         names = {}
@@ -105,7 +119,7 @@ class GigaChat:
         if available < 128:
             raise ValueError('Недостаточно бюджета токенов для следующего шага.')
         data = self.api('POST', 'chat/completions', json={'model': model, 'messages': messages,
-            'functions': functions, 'function_call': {'name':'finish_review'} if len(functions)==1 and functions[0]['name']=='finish_review' else 'auto', 'max_tokens': available, 'temperature': 0.1})
+            'functions': functions, 'function_call': {'name':functions[0]['name']} if len(functions)==1 and functions[0]['name'] in ('finish_review','check_clauses') else 'auto', 'max_tokens': available, 'temperature': 0.1})
         message = data['choices'][0]['message']
         call = message.get('function_call')
         finish=data['choices'][0].get('finish_reason')

@@ -764,3 +764,53 @@ def test_zero_findings_does_not_mean_full_review(tmp_path):
 def test_heading_must_not_hide_obligations(title,heading):
     from app.audit import is_heading
     assert is_heading(title)==heading
+
+
+@pytest.mark.parametrize('variant',['ok','fabricated','wrong_id','duplicate','limit','network','unknown_rule'])
+def test_focused_pass_only_marks_real_citations_and_cannot_drop_previous_findings(tmp_path,variant):
+    from app.giga import GigaChat
+    text=BASE.replace('Аванс 20%', 'Аванс 50%')+'\n8. Архив заказа доступен внешним консультантам.'
+    store,t,kit=create(tmp_path,text,'gigachat','9. Доступ третьих лиц к архиву запрещён.')
+    client=GigaChat(tmp_path,object())
+    calls=[]
+    def api(method,path,**kwargs):
+        data=kwargs['json']
+        calls.append(data)
+        if len(calls)==1:
+            result=dict(summary='Готово',additional_findings=[],rule_checks=[],limitations=[],
+                        reviewed_clause_ids=[f'p{i}' for i in range(2,9)])
+            call=dict(name='finish_review',arguments={'result':result})
+        else:
+            assert len(calls)==2 and data['function_call']=={'name':'check_clauses'}
+            packet=json.loads(data['messages'][1]['content'])
+            assert list(packet['clauses'])==['p9'] and 'p11' in packet['rules']
+            assert 'p1' not in packet['related']
+            if variant=='network':
+                raise ValueError('GigaChat: HTTP 429 (completions)')
+            item=dict(clause_id='p9',rule_id='p11',excerpt='Архив заказа доступен внешним консультантам',
+                      status='нарушение',explanation='Архив открыт третьим лицам.')
+            if variant=='fabricated':item['excerpt']='Всем открыт доступ.'
+            if variant=='wrong_id':item['clause_id']='p5'
+            if variant=='unknown_rule':item['rule_id']='p110'
+            call=dict(name='check_clauses',arguments={'checks':[item]*(2 if variant=='duplicate' else 1)})
+        return dict(choices=[dict(message=dict(function_call=call))],usage={'total_tokens':13500 if variant=='limit' else 120})
+    client.api=api
+    if variant=='limit':
+        t['request']['max_tokens']=16000
+        store.update(t)
+    run_review(store,client,t['id'])
+    saved=store.task(t['id'])
+    assert saved['status']=='completed',saved['error']
+    assert saved['tokens']==(13500 if variant=='limit' else 120 if variant=='network' else 240)
+    ok=variant in ('ok','duplicate')
+    assert ('p9' in saved['result']['reviewed_clause_ids'])==ok
+    issues=saved['result']['findings']
+    assert any(i['id']=='advance' for i in issues)
+    if ok:
+        [issue]=[i for i in issues if i['contract']['clause_id']=='p9']
+        assert issue['category']=='нарушение' and issue['evidence'][0]['clause_id']=='p11'
+        assert saved['result']['rule_checks'][-1]['status']=='расхождение'
+        assert not any(i['id']=='missing-p11' for i in issues)
+    else:
+        assert any('Без отметки модели' in line for line in saved['result']['limitations'])
+        assert not any(i['id'].startswith('gap-') for i in issues)

@@ -626,6 +626,105 @@ def save_partial(task, kit, payload, validation_errors=()):
     return len(partial.findings), diagnosis
 
 
+GAP_GUIDE=SECURITY_GUIDE+(
+    'Перед тобой фрагменты договора, оставшиеся без отметки при первой сверке. '
+    'Проверь каждый пункт clauses отдельно, включая исключения, роли сторон, сроки и отсылки. '
+    'related — только контекст. Не оценивай его отдельно. Верни по одной строке checks на каждый ключ clauses. '
+    'Скопируй короткий дословный отрывок из этого пункта и объясни его смысл. '
+    'В already приведены уже учтённые отклонения, не повторяй их. '
+    'Если новых замечаний нет, status «без нового замечания», rule_id пустой. '
+    'Не выводи отсутствие условий по неполному тексту. Если видишь прямое новое отклонение, '
+    'укажи точный ключ rules, опиши расхождение, предложи редакцию. '
+    'Согласуемое превышение — «на согласование». При неопределённости укажи «нужны данные». '
+    'Не используй технические номера как номера договора.')
+
+
+def gap_packet(kit, task, result):
+    reviewed=set(result.reviewed_clause_ids)
+    entries=task['coverage']
+    clauses={c['id']:c['text'] for c in kit.contract['clauses']}
+    missing={k:v for k,v in clauses.items() if k not in reviewed and not entries[k]['heading']}
+    # A single bounded request, with no silent truncation of a clause.
+    chosen={}
+    for key in sorted(missing,key=lambda k:bool(entries[k]['checks'] or entries[k]['issues'])):
+        if len(chosen)<10 and sum(map(len,chosen.values()))+len(missing[key])<=6500:
+            chosen[key]=missing[key]
+    if not chosen:
+        return
+    keys={rid for k in chosen for rid in entries[k]['rules']}
+    related={}
+    for k,text in clauses.items():
+        if k not in chosen and not entries[k]['heading'] and (
+                keys.intersection(entries[k]['rules']) or
+                any(re.search(r'(?:пункт\w*|п\.|§)\s*'+re.escape(text.split('.')[0])+r'\b',s,re.I)
+                    for s in chosen.values() if re.match(r'^\d+\.',text))):
+            if sum(map(len,related.values()))+len(text)<=1800:
+                related[k]=text
+    norms={}
+    for rule in sorted(result.rule_checks,key=lambda row:row.id not in keys):
+        if sum(map(len,norms.values()))+len(rule.basis.quote)<=4500:
+            norms[rule.id]=rule.basis.quote
+    return without_commands(dict(clauses=chosen,related=related,rules=norms,
+        already=[{'id':f.contract.clause_id,'title':f.title} for f in result.findings
+                 if f.contract.clause_id in chosen and not f.id.startswith('missing-')][:20]))
+
+
+def apply_gap_checks(kit, packet, output, result, task):
+    calls=[x for x in output if x.get('name')=='check_clauses' and x.get('type')=='function_call']
+    if len(calls)!=1:
+        raise ValueError('Модель не вернула проверку пропущенных пунктов.')
+    checks=json.loads(calls[0]['arguments']).get('checks')
+    if not isinstance(checks,list) or len(checks)>20:
+        raise ValueError('Неверный формат повторной проверки.')
+    rows={r.id:r for r in result.rule_checks}
+    clauses={c['id']:c for c in kit.contract['clauses']}
+    accepted={}
+    for check in checks:
+        if not isinstance(check,dict):
+            continue
+        key,snippet,reason,status,rid=(check.get(k,'') for k in
+            ('clause_id','excerpt','explanation','status','rule_id'))
+        if not all(isinstance(s,str) for s in (key,snippet,reason,status,rid)):
+            continue
+        if key not in packet['clauses'] or key in accepted or not 5<=len(reason.strip())<=1000:
+            continue
+        excerpt=' '.join(snippet.split())
+        original=' '.join(clauses[key]['text'].split())
+        if len(excerpt)<min(12,len(original)) or excerpt not in original or excerpt not in ' '.join(packet['clauses'][key].split()):
+            continue
+        if status!='без нового замечания':
+            if status not in ('нарушение','на согласование','нужны данные') or rid not in packet['rules']:
+                continue
+            row=rows[rid]
+            if any(f.contract.clause_id==key and row.basis in f.evidence and not f.id.startswith('missing-')
+                   for f in result.findings):
+                continue
+            if (row.evidence and row.evidence.clause_id==key and row.status=='соответствует'
+                    or row.explanation.startswith('Для сверки требуется документ')):
+                continue
+            expected,actual=rule_subject(row.requirement),rule_subject(original)
+            if expected and actual and expected!=actual:
+                continue
+            identifier=f'gap-{rid}-{key}'
+            if len(result.findings)>=200 or any(f.id==identifier for f in result.findings):
+                continue
+            issue=Finding(id=identifier,title=('Проверить условие · '+row.requirement)[:240],
+                          category=status,contract=citation(kit.contract,clauses[key]),evidence=[row.basis],
+                          explanation=reason,suggestion=check.get('suggestion') or 'Уточнить условие по приведённому основанию.')
+            if row.status!='расхождение':
+                row.status='недостаточно данных' if status=='нужны данные' else 'расхождение'
+                row.evidence=issue.contract
+                row.explanation=reason
+                result.findings=[f for f in result.findings if f.id!='missing-'+rid]
+            result.findings.append(issue)
+        accepted[key]=reason
+    result.reviewed_clause_ids.extend(accepted)
+    if not validate_result(result,kit.docs,kit.contract)['valid']:
+        raise ValueError('Не подтверждены ссылки повторной сверки.')
+    task['gap_notes']=accepted
+    return result
+
+
 def run_review(store,oauth,id):
     def claim(t,c):
         if t['status'] not in {'queued','interrupted','failed'}:raise ValueError('Проверка уже запущена или завершена')
@@ -856,13 +955,6 @@ def run_review(store,oauth,id):
                             store.log(id,'verified_sources',{}, {'restored':resolved,'reason':'Повторный ответ не заменил расчёт или правило с уже проверенными ссылками.'})
                             t.pop('local_fallbacks',None)
                         for f in final.findings:f.decision='pending'
-                        unconfirmed=out['unreviewed_clause_ids']
-                        store.log(id,'review_coverage',{},dict(total=len(kit.contract['clauses']),
-                            confirmed=len(final.reviewed_clause_ids),unconfirmed=unconfirmed,
-                            partial=sorted(omitted),open_rules=[r.id for r in final.rule_checks
-                                if r.status in ('не проверено','недостаточно данных')]))
-                        if unconfirmed:
-                            final.limitations = [f'Модель не подтвердила проверку {len(unconfirmed)} фрагм. Откройте фильтр «Без отметки модели» и сверьте их вручную.',*final.limitations[:99]]
                 except (ValueError,ValidationError,TypeError,KeyError,AttributeError) as e:
                     if isinstance(e, ValidationError):
                         messages=[]
@@ -935,6 +1027,39 @@ def run_review(store,oauth,id):
             if not checkpoint(stage):
                 return
             if final:
+                packet=gap_packet(kit,t,final) if hasattr(oauth,'review_gaps') else None
+                budget=t['request']['max_tokens']-t['tokens']
+                if (packet and t['steps']<t['request']['max_steps'] and budget>=3200
+                        and time.monotonic()-started<510):
+                    if not checkpoint('Сверка пропущенных пунктов'):
+                        return
+                    tick=time.monotonic()
+                    requested=list(packet['clauses'])
+                    used=0
+                    try:
+                        response=oauth.review_gaps(t['request']['model'],packet,GAP_GUIDE,budget)
+                        used=(response.get('usage') or {}).get('total_tokens',0)
+                        t['tokens']+=used
+                        t['steps']+=1
+                        if used>budget:
+                            raise ValueError('Исчерпан бюджет повторной сверки.')
+                        final=apply_gap_checks(kit,packet,response.get('output',[]),final.model_copy(deep=True),t)
+                        outcome={'confirmed':list(t['gap_notes']),'remaining':[k for k in requested if k not in t['gap_notes']]}
+                    except (ValueError,TypeError,KeyError,AttributeError) as exc:
+                        outcome={'error':safe_message(exc),'remaining':requested}
+                        final.limitations=['Повторная сверка не завершена. Первые выводы сохранены. '+safe_message(exc),*final.limitations[:99]]
+                    store.log(id,'check_clauses',{'clauses':requested},outcome,time.monotonic()-tick,used)
+                    t['result']=final.model_dump()
+                    if not checkpoint('Проверка итоговых ссылок'):
+                        return
+                unconfirmed=sorted(set(t['coverage'])-set(final.reviewed_clause_ids))
+                unread=[k for k in unconfirmed if not t['coverage'][k]['heading']]
+                store.log(id,'review_coverage',{},dict(total=len(kit.contract['clauses']),
+                    confirmed=len(final.reviewed_clause_ids),unconfirmed=unconfirmed,
+                    partial=sorted(omitted-set(final.reviewed_clause_ids)),open_rules=[r.id for r in final.rule_checks
+                    if r.status in ('не проверено','недостаточно данных')]))
+                if unread:
+                    final.limitations=[f'Без отметки модели осталось пунктов — {len(unread)}. Откройте фильтр «Без отметки модели» и сверьте их вручную.',*final.limitations[:99]]
                 for transient in ('validated_draft','read_requests','repair','finish_only'):
                     t.pop(transient,None)
                 t['result']=final.model_dump()

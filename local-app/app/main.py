@@ -224,7 +224,7 @@ def create_app(data_dir=None,oauth_client=None):
         if format=='json':
             payload={'title':t['request']['title'],'mode':t['request']['mode'],'result':t['result'],'lawyer_note':t['lawyer_note'],'approval':t['approval']}
             payload.update(revision=t['revision'],coverage=t.get('coverage',{}),protocol=protocol_data(t),
-                           manual_checks=t.get('manual_checks',{}),coverage_summary=coverage_summary(t),
+                           manual_checks=t.get('manual_checks',{}),coverage_summary=coverage_summary(t),gap_notes=t.get('gap_notes',{}),
                            baseline=t.get('baseline'),corrections=t.get('corrections',{}))
             return Response(json.dumps(payload,ensure_ascii=False,indent=2),media_type='application/json',headers={'Content-Disposition':'attachment; filename="review.json"'})
         if format=='docx':

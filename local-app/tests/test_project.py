@@ -297,6 +297,7 @@ def test_gigachat_finish_and_human_gate(tmp_path, monkeypatch):
     request.update(mode='gigachat', model='test-model')
     kit = Toolkit(store, request)
     result = demo_result(kit).model_dump()
+    result['reviewed_clause_ids']=[c['id'] for c in kit.contract['clauses']]
     result['rule_checks'] = [dict(row.model_dump(), status='соответствует',
         evidence=citation(kit.contract, kit.contract['clauses'][1])) for row in policy_rules(kit).values()]
     result['rule_checks'] = [{'id': row['id'], 'status': row['status'], 'clause_id': row['evidence']['clause_id'],
