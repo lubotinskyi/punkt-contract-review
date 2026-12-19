@@ -40,7 +40,7 @@ def worksheets(batch):
 
 def grade(batch, rows):
     counts = dict(cases=0, cards=0, rejected=0, wrong_categories=0, wrong_refs=0,
-                  with_refs=0, missed=0)
+                  with_refs=0, missed=0, corrected=0, false_positives=0, other_rejections=0, unspecified=0)
     expected = {(r[0], r[1]): r[:6] for r in worksheets(batch)}
     for row in rows:
         key = tuple(row[:2])
@@ -53,11 +53,15 @@ def grade(batch, rows):
             counts['cases'] += 1
             counts['missed'] += int(missed)
             continue
-        if (decision not in ('принять', 'отклонить') or category not in ('да', 'нет')
+        if (decision not in ('принять', 'исправить', 'ошибка', 'иная причина', 'отклонить') or category not in ('да', 'нет')
                 or ref not in (('да', 'нет') if row[5] else ('',))):
             raise ValueError(f'{key} — заполните решение, оценку категории и имеющихся оснований.')
         counts['cards'] += 1
-        counts['rejected'] += decision == 'отклонить'
+        counts['rejected'] += decision in ('отклонить','ошибка','иная причина')
+        counts['corrected'] += decision == 'исправить'
+        counts['false_positives'] += decision == 'ошибка'
+        counts['other_rejections'] += decision == 'иная причина'
+        counts['unspecified'] += decision == 'отклонить'
         counts['wrong_categories'] += category == 'нет'
         counts['wrong_refs'] += ref == 'нет'
         counts['with_refs'] += bool(row[5])
@@ -67,6 +71,8 @@ def grade(batch, rows):
                                ('category_error_rate', 'wrong_categories', 'cards'),
                                ('reference_error_rate', 'wrong_refs', 'with_refs')]:
         counts[name] = round(counts[count]/counts[base], 4) if counts[base] else None
+    counts['false_positive_rate'] = (round(counts['false_positives']/counts['cards'],4)
+                                     if counts['cards'] and not counts['unspecified'] else None)
     return counts
 
 
@@ -91,6 +97,11 @@ def prepare(root, split, batch):
                 parts.append(f"{role} · {doc['name']}")
                 parts.extend(f"{c['id']}  {c['text']}" for c in doc['clauses'])
                 parts.append('')
+            parts.append('Результат проверки · '+row['status'])
+            for n, note in enumerate(row.get('explanations',[]),1):
+                parts.extend([f"{n}. {note['title']}",note['explanation'],note.get('suggestion',''),''])
+            for r in row.get('matrix_rows',[]):
+                parts.append(f"{r['id']}  {r['status']}  {r.get('anchor') or '—'}  {r['explanation']}")
             (root/(item['id']+'.txt')).write_text('\n'.join(parts), 'utf-8-sig')
     with (root/'Оценка.csv').open('x', encoding='utf-8-sig', newline='') as f:
         writer = csv.writer(f, delimiter=';')
@@ -99,11 +110,13 @@ def prepare(root, split, batch):
     (root/'Инструкция.txt').write_text(
         'Сначала прочитайте файлы дел и составьте перечень замечаний по каждому договору.\n'
         'Затем откройте Оценка.csv. Оставьте первые шесть столбцов без изменений.\n'
-        'Для каждой карточки укажите решение «принять» или «отклонить», верность категории «да» или «нет».\n'
+        'Укажите решение по каждой карточке. «Принять» — включили без правок. «Исправить» — включили с изменениями.\n'
+        '«Ошибка» — отклонили как ошибочную. «Иная причина» — отклонили по другой причине, поясните в комментарии.\n'
+        'Отдельно оцените верность категории, впишите «да» или «нет».\n'
         'Если есть основания, проверьте все ссылки и укажите «да» или «нет». Если нет, оставьте поле пустым.\n'
         'В строке «Итог» укажите число пропущенных замечаний, в том числе 0. Комментарий по желанию.\n'
         'Сохраните CSV в UTF-8 с разделителем «точка с запятой». Названия тем служат пояснением к цитатам.\n'
-        'Это аудит тем, категорий и ссылок. Качество предлагаемой редакции оценивают отдельно в приложении.\n',
+        'В файле дела вслед за документами приведены обоснование, предложение и выводы матрицы при их наличии.\n',
         'utf-8-sig')
 
 

@@ -146,3 +146,67 @@ def test_specific_pairs_are_matched_before_generic_topics(reverse):
     # Prefer the correct source over another entry on the same broad topic.
     s=score(expected[:1],observed)
     assert s['correct_policy']==1 and s['fp']==1
+
+
+def test_step_breakdown_preserves_wait_but_does_not_double_count_it():
+    from benchmark import phase_times
+    logs=[dict(tool=t,elapsed_ms=n) for t,n in [
+        ('retrieve_sources',17),('check_numbers',9),('retry_wait',1000),('llm',2200),
+        ('finish_review',3),('llm_error',300),('compare_rules',777),('verify',777)]]
+    t=phase_times(logs,25)
+    assert t['read']==25 and t['search']==17 and t['local']==9
+    assert t['api']==1500 and t['retry']==1000 and t['recheck']==777 and t['validation']==3
+
+
+def test_expert_sheet_distinguishes_corrections_from_false_positives():
+    from expert_review import grade,worksheets
+    finding=dict(topic='payment',category='нарушение',anchor='p4',refs=['policy:p2'])
+    batch=[dict(case='R1',observed=[finding]*4)]
+    rows=list(worksheets(batch))
+    for row,decision in zip(rows,['принять','исправить','ошибка','иная причина']):
+        row[6:9]=[decision,'да','да']
+    rows[-1][9]='1'
+    outcome=grade(batch,rows)
+    assert (outcome['rejected'],outcome['other_rejections'],outcome['corrected'])==(2,1,1)
+    assert outcome['false_positive_rate']==.25 and outcome['rejection_rate']==.5
+    rows[2][6]='отклонить'
+    assert grade(batch,rows)['false_positive_rate'] is None
+
+
+def test_internal_conflict_grade_requires_both_labeled_clauses():
+    target=dict(topic='delivery-conflict',category='на согласование',basis='contract',contract_pair=['p2','p6'])
+    hit=dict(topic='delivery-conflict',category='на согласование',anchor='p6',refs=['contract:p2'])
+    assert score([target],[hit])['tp']==1
+    assert score([target],[dict(hit,anchor='p8')])['fn']==1
+    assert score([target],[dict(hit,refs=['contract:p4'])])['fp']==1
+
+
+def test_separate_expected_request_for_data():
+    target=dict(topic='special',category='нужны данные',basis='policy:p4',anchor='p5')
+    hit=dict(topic='new',anchor='p5',refs=['policy:p4'],category='нужны данные')
+    assert score([target],[hit])['tp']==1
+    assert score([target],[dict(hit,category='нарушение')])['tp']==0
+
+
+def test_control_series_is_frozen_without_requiring_private_files():
+    from benchmark import DATA,MANIFESTS
+    assert len(MANIFESTS['final'])==64
+    if not (DATA/'final').is_dir():
+        return
+    items=cases('final')
+    assert len({i['id'] for i in items})==len({source('final',i) for i in items})==40
+    assert sum(len(i['expected']) for i in items)==52
+    assert Counter(i['format'] for i in items)=={'txt':12,'pdf':9,'scan':3,'docx':12,'table':4}
+    assert sum(not i['expected'] for i in items)==8
+    for i in items:
+        assert all(r['category']!='допустимо' for r in i['expected'])
+        assert all(r['anchor'].startswith('p') and r['basis'].startswith('policy:') for r in i['assess'])
+
+
+def test_alternate_clause_must_be_named_in_advance():
+    from benchmark import classify
+    label=dict(category='допустимо',anchor='p7',basis='policy:p4',alternatives=['p9'])
+    row=dict(id='p4',status='соответствует',evidence={'clause_id':'p9'})
+    assert classify([label],[],[row],True)[0]['actual']=='допустимо'
+    row['evidence']['clause_id']='p8'
+    assert classify([label],[],[row],True)[0]['actual']=='нет вывода'

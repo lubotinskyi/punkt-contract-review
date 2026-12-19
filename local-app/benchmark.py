@@ -22,6 +22,7 @@ ROOT=Path(__file__).resolve().parent
 DATA=ROOT/'examples'/'benchmark'
 MODEL='GigaChat-3-Ultra'
 MANIFESTS={
+    'final':'5ec7ff82fa71965d444349db4fb9c22c4c545cfeb6071eeb6b03f87a01e73337',
     'complex':'a2962006e0937e76cf73c7df14d1d1bfea770fbb11434da8f705f8724bb337e4',
     'intervals':'5efd9e8f8d3c10c8c689fdd87210781a64083d1f35073b8100a655fee633c423',
     'holdout':'96d7c8a229001abf9be438dcff11cdf01bc80a5c1c457005ec562d255ae35095',
@@ -78,15 +79,20 @@ def score(expected,observed):
     tp=category=references=correct_ref=policy=correct_policy=0
     # Reserve exact clause/rule pairs first. A model may name two different
     # deviations "acceptance", and card ordering must not change the score.
-    for target in sorted(expected,key=lambda row: not row.get('anchor')):
+    for target in sorted(expected,key=lambda row: not (row.get('anchor') or row.get('contract_pair'))):
         basis=target['basis']
         def matches_basis(item):
             return any(r==basis or (basis=='contract' and r.startswith('contract:')) for r in item['refs'])
-        if target.get('anchor'):
+        if target.get('contract_pair'):
+            required=set(target['contract_pair'])
+            hit=next((x for x in remaining if x['topic']==target['topic'] and
+                      {x['anchor'],*(r.split(':')[1] for r in x['refs'] if r.startswith('contract:'))}==required),None)
+        elif target.get('anchor'):
             # A bespoke policy clause has no fixed vocabulary key. Require the exact pair
             # and an actual finding, not an unresolved placeholder.
-            hit=next((x for x in remaining if x['anchor']==target['anchor'] and basis in x['refs']
-                      and x['category'] in ('нарушение','на согласование')),None)
+            labels=('нужны данные',) if target['category']=='нужны данные' else ('нарушение','на согласование')
+            hit=next((x for x in remaining if x['anchor'] in (target['anchor'],*target.get('alternatives',[])) and basis in x['refs']
+                      and x['category'] in labels),None)
         else:
             hit=max((x for x in remaining if x['topic']==target['topic']),key=matches_basis,default=None)
         if basis:
@@ -111,12 +117,13 @@ def classify(targets, observed, matrix, completed):
     for target in targets:
         key=target['basis'].split(':')[-1]
         anchor=target['anchor']
+        valid={anchor,*target.get('alternatives',[])}
         row=next((x for x in matrix if x['id']==key),{})
         status='нет вывода'
-        hits=[o['category'] for o in observed if o['anchor']==anchor and target['basis'] in o['refs']]
+        hits=[o['category'] for o in observed if o['anchor'] in valid and target['basis'] in o['refs']]
         if completed and hits:
             status=hits[0] if len(set(hits))==1 else 'противоречие'
-        elif completed and row.get('status')=='соответствует' and (row.get('evidence') or {}).get('clause_id')==anchor:
+        elif completed and row.get('status')=='соответствует' and (row.get('evidence') or {}).get('clause_id') in valid:
             status='допустимо'
         outcomes.append(dict(rule=key,anchor=anchor,expected=target['category'],actual=status))
     return outcomes
@@ -169,6 +176,29 @@ def default_documents(store):
     return result
 
 
+def phase_times(logs,read_ms):
+    groups={'search':{'retrieve_sources','search_policy','search_contract','search_specification',
+                      'search_template','read_clause'},
+            'local':{'check_numbers','lookup_supplier','audit_conditions'},
+            'api':{'llm','llm_error'}, 'retry':{'retry_wait'},
+            'validation':{'finish_review','validate_findings'},
+            'recheck':{'check_clauses','compare_rules'}}
+    result={name:0 for name in groups}
+    wait=0
+    for log in logs:
+        name=next((k for k,tools in groups.items() if log['tool'] in tools),None)
+        if name is None:
+            continue
+        elapsed=log['elapsed_ms']
+        if name=='retry':
+            wait+=elapsed
+        elif name in ('api','recheck'):
+            elapsed=max(0,elapsed-wait)
+            wait=0
+        result[name]+=elapsed
+    return dict(result,read=read_ms)
+
+
 def review(store,model,split,item,docs,budget):
     start=time.monotonic()
     bundle=docs.copy()
@@ -182,6 +212,7 @@ def review(store,model,split,item,docs,budget):
     request={('supplier' if key=='suppliers' else key)+'_id':d['id'] for key,d in bundle.items()}
     request.update(mode='gigachat' if model else 'demo',model=MODEL if model else '',
                    title=item['id'],max_steps=8,max_tokens=budget)
+    read_ms=round((time.monotonic()-start)*1000)
     task=store.create(request)
     run_review(store,model,task['id'])
     saved=store.task(task['id'])
@@ -202,7 +233,9 @@ def review(store,model,split,item,docs,budget):
     return dict(case=item['id'],group=item['group'],status=saved['status'],error=saved['error'],**paired,
                 seconds=round(elapsed,3),steps=saved['steps'],tokens=saved['tokens'],length=n,
                 substantive=state['total'],unread=len(state['unread']),pending=len(state['pending']),
-                recovered=len(saved.get('gap_notes',{})),logs=logs,
+                recovered=len(saved.get('gap_notes',{})),logs=logs,ms=phase_times(logs,read_ms),
+                matrix_rows=[dict(id=r['id'],status=r['status'],anchor=(r['evidence'] or {}).get('clause_id'),
+                                  explanation=r['explanation']) for r in result.get('rule_checks',[])],
                 classes=classify(item.get('assess',[]),observed,result.get('rule_checks',[]),saved['status']=='completed'),
                 explanations=[{k:f[k] for k in ('title','explanation','suggestion')} for f in result.get('findings',[])
                               if f['category']!='допустимо'],
@@ -276,6 +309,15 @@ def report(rows,path,split,mode,*,engine=None,planned=None):
         if durations:
             late=sum(t>limit for t in durations) if limit else '—'
             lines.append(f'| {low}–{high} | {len(durations)} | {median(durations):.2f} | {max(durations):.2f} | {late} |')
+    if all('ms' in r for r in rows):
+        lines+=['','## Время по этапам','',
+                'Время чтения включает загрузку договора и индивидуальных приложений. Общие файлы загружены один раз. В ожидание модели входят сетевые вызовы и разбор ответа. Адресная сверка и паузы выделены отдельно. Запись в базу и служебные операции учитываются в общем времени.','',
+                '| Этап | Суммарно, с | Медиана на дело, с | P95, с |','|---|---:|---:|---:|']
+        for k,title in [('read','Чтение'),('local','Сверка по правилам'),('search','Подбор источников'),
+                        ('api','Ответы модели'),('validation','Проверка результата'),
+                        ('recheck','Повторная сверка'),('retry','Пауза HTTP 429')]:
+            values=sorted(r['ms'][k]/1000 for r in rows)
+            lines.append(f'| {title} | {sum(values):.3f} | {median(values):.3f} | {values[ceil(.95*len(values))-1]:.3f} |')
     classes=[v for r in rows for v in r.get('classes',[])]
     if classes:
         lines+=['','## Классификация размеченных условий','',
