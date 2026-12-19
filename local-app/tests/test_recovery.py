@@ -164,3 +164,114 @@ def test_partial_or_mixed_text_cannot_replace_validation(tmp_path):
         client.api=lambda *args,**kwargs:{'choices':[{'message':{'content':content},'finish_reason':reason}]}
         res=client.response('test',[],[dict(name='finish_review',description='final',parameters={})],'',5000)
         assert not res['json_recovered'] and not any(o.get('type')=='function_call' for o in res['output'])
+
+
+def test_retry_after_parses_http_delay_and_does_not_log_response(tmp_path):
+    import httpx
+    import pytest
+    from app.giga import GigaChat, RateLimitError, retry_seconds
+    assert retry_seconds('Sat, 19 Dec 2026 18:20:05 GMT',now=1797704400)==5
+    for header in ['NaN','-1','1.2','99','4'*5000,'','no header',None]:
+        assert retry_seconds(header) is None
+    assert retry_seconds('0')==0
+    with httpx.Client(transport=httpx.MockTransport(lambda request:
+            httpx.Response(429,headers={'Retry-After':'4'},text='SECRET'))) as client:
+        with pytest.raises(RateLimitError) as err:
+            GigaChat(tmp_path,client).request('GET','https://api.giga.chat/v1/models')
+        assert err.value.delay==4 and 'SECRET' not in str(err.value)
+
+
+def test_one_transient_retry_even_when_resuming(tmp_path):
+    from app.giga import RateLimitError
+    store,t,_=create(tmp_path,BASE,'gigachat')
+    class Busy:
+        attempts=0
+        def response(self,*args):
+            self.attempts+=1
+            if self.attempts<4:
+                raise RateLimitError('completions',0)
+            return reply('finish_review',{'result':dict(summary='Итог',limitations=[],rule_checks=[],
+                                                        reviewed_clause_ids=[],findings=[])})
+    client=Busy()
+    for expected in [2,3]:
+        run_review(store,client,t['id'])
+        saved=store.task(t['id'])
+        assert saved['status']=='interrupted' and client.attempts==expected
+        assert '429' in saved['error'] and saved['steps']==saved['tokens']==0
+    run_review(store,client,t['id'])
+    assert store.task(t['id'])['status']=='completed'
+    waits=[r for r in store.logs(t['id']) if r['tool']=='retry_wait']
+    assert len(waits)==1 and waits[0]['tokens']==0
+
+
+def test_cancel_in_retry_pause_leaves_partial_without_charging(tmp_path):
+    from app.giga import RateLimitError
+    store,t,_=create(tmp_path,BASE.replace('Аванс 20','Аванс 40'),'gigachat')
+    class Busy:
+        attempts=0
+        def response(self,*args):
+            self.attempts+=1
+            store.cancel(t['id'])
+            raise RateLimitError('completions',10)
+    client=Busy()
+    run_review(store,client,t['id'])
+    task=store.task(t['id'])
+    assert client.attempts==1 and task['status']=='interrupted' and 'пользователем' in task['error']
+    assert task['tokens']==task['steps']==0 and task['result']['findings']
+    assert [r['tool'] for r in store.logs(t['id'])].count('cancelled')==1
+
+
+def test_retry_gap_only_within_the_same_budget(tmp_path):
+    from app.giga import RateLimitError
+    store,t,kit=create(tmp_path,BASE,'gigachat')
+    class Busy:
+        attempts=0
+        def response(self,*args):
+            return reply('finish_review',{'result':dict(summary='Итог',limitations=[],rule_checks=[],
+                reviewed_clause_ids=[p['id'] for p in kit.contract['clauses']][:-1],findings=[])})
+        def review_gaps(self,model,packet,instructions,budget):
+            self.attempts+=1
+            assert list(packet['clauses'])==['p8'] and budget==t['request']['max_tokens']-25
+            if self.attempts==1:
+                raise RateLimitError('completions',0)
+            return reply('check_clauses',dict(checks=[dict(clause_id='p8',excerpt='Приёмка по количеству и качеству',
+                explanation='Указаны оба вида проверки.',status='без нового замечания',rule_id='')]))
+    client=Busy()
+    run_review(store,client,t['id'])
+    task=store.task(t['id'])
+    assert task['status']=='completed' and task['steps']==2 and task['tokens']==50
+    assert client.attempts==2 and 'p8' in task['gap_notes']
+
+
+def test_invalid_policy_reference_retries_only_the_related_clause(tmp_path):
+    import json
+    store,t,kit=create(tmp_path,BASE+'\n8. Ящики отправляются открытыми.\n9. Диспетчерский код 586-91.',
+                       'gigachat','9. Все ящики должны иметь пломбу.')
+    class Client:
+        count=0
+        def response(self,model,history,tools,instructions,budget):
+            self.count+=1
+            clause='p999'
+            if self.count==2:
+                packet=json.loads(history[0]['content'])
+                assert [c['id'] for c in packet['contract_outline']]==['p9']
+                assert '586-91' not in json.dumps(history,ensure_ascii=False)
+                assert [t['name'] for t in tools]==['finish_review']
+                assert packet['rules']['p11']['basis']['clause_id']=='p11'
+                clause='p11'
+            return reply('finish_review',{'result':dict(summary='Итог',limitations=[],
+                reviewed_clause_ids=[p['id'] for p in kit.contract['clauses']] if self.count==1 else [],
+                additional_findings=[dict(id='obligation',title='Пломбы',category='нарушение',
+                    explanation='Ящики передаются открытыми.',contract=dict(clause_id='p9'),
+                    evidence=[dict(document_id='policy',clause_id=clause)])],
+                rule_checks=[dict(id='p11',status='расхождение',clause_id='p9',
+                    explanation='Ящики должны иметь пломбу.')] if self.count==1 else [])})
+    client=Client()
+    run_review(store,client,t['id'])
+    saved=store.task(t['id'])
+    assert saved['status']=='completed',saved['error']
+    assert client.count==2 and len(saved['result']['reviewed_clause_ids'])==10
+    assert saved['result']['findings'][0]['evidence'][0]['clause_id']=='p11'
+    logs=[l for l in store.logs(t['id']) if l['tool']=='repair_sources']
+    assert logs[0]['arguments']['clauses']==['p9']
+    assert '586-91' not in str(logs)

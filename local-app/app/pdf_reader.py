@@ -109,7 +109,9 @@ def read_pdf(data, warnings):
                 removed += 1
                 continue
             prev = blocks[-1] if blocks else None
-            if (prev and not loc and not prev[2] and NUMBER.match(prev[0]) and not NUMBER.match(s)
+            continuation=(not loc and prev and not prev[2]) or (
+                loc=='OCR' and prev and prev[2]=='OCR' and prev[3]==n and s[0].islower())
+            if (continuation and NUMBER.match(prev[0]) and not NUMBER.match(s)
                     and not SECTION.match(s) and not s.isupper() and not prev[0].endswith(('.', '!', '?', ';', ':'))
                     and len(prev[0])+len(s) < 3900 and prev[3] >= n-1):
                 prev[0] += ' ' + s

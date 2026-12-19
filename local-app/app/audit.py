@@ -84,6 +84,32 @@ def topic(rule):
     return None
 
 
+def protect_scan_values(kit,result):
+    """Do not infer a rate from a damaged OCR symbol, even on a positive LLM verdict."""
+    for p in kit.contract['clauses']:
+        if not p.get('ocr_warning'):
+            continue
+        ref=Citation.model_validate(citation(kit.contract,p))
+        topics=subjects(clean(p['text']))
+        basis=[]
+        for row in result.rule_checks:
+            if row.evidence==ref or (not row.evidence and topics & subjects(clean(row.requirement))):
+                set_row(row,'недостаточно данных',ref,p['ocr_warning'])
+                if row.basis not in basis:
+                    basis.append(row.basis)
+        issues=[f for f in result.findings if f.contract==ref and not f.id.startswith('missing-')]
+        for item in issues:
+            if item.id.startswith('ocr-') or any(r.document_id==kit.contract['id'] for r in item.evidence):
+                continue
+            item.category='нужны данные'
+            item.explanation=p['ocr_warning']
+            item.suggestion='Уточнить значение по оригиналу документа.'
+        if not issues and len(result.findings)<200:
+            result.findings.append(Finding(id='ocr-'+p['id'],title='Сверить число на скане',contract=ref,
+                category='нужны данные',evidence=basis[:8],explanation=p['ocr_warning'],
+                suggestion='Уточнить значение по оригиналу документа.'))
+
+
 def local_matrix(kit,rules,draft,checks,supplier):
     rows=[row.model_copy(deep=True) for row in rules.values()]
     missing=[]
@@ -145,6 +171,7 @@ def local_matrix(kit,rules,draft,checks,supplier):
             explanation=f'Не установлен обязательный порядок приёмки по {names}. '+target.explanation,
             suggestion=f'Согласовать срок, способ проверки и акт приёмки по {names}.'))
     draft.rule_checks=rows
+    protect_scan_values(kit,draft)
     draft.limitations=list(warnings(kit))+[s for s in draft.limitations if s.startswith('Показаны первые ')]
     draft.limitations.append('Автоматические выводы охватывают распознанные условия. Проверьте неоднозначные формулировки и исключения.')
     if len(kit.policies)>1:
@@ -168,7 +195,7 @@ def coverage_summary(task):
     local=[k for k in ids if detail[k].get('checks') or detail[k].get('issues')]
     live=task['request']['mode']=='gigachat'
     unread=[k for k in ids if k not in read] if live else []
-    gaps=unread if live else [k for k in ids if k not in local]
+    gaps=[k for k in ids if detail[k].get('ocr_warning') or (k in unread if live else k not in local)]
     return dict(total=len(ids),headings=len(detail)-len(ids),local=local,unread=unread,
                 pending=[k for k in gaps if k not in manual],
                 open_rules=[r['id'] for r in result.get('rule_checks',[])
@@ -191,7 +218,7 @@ def coverage(kit,links,draft):
             checks[row.evidence.clause_id].append({'id':row.id,'status':row.status})
     references=linked_clauses(kit.contract)
     return {p['id']:{'topics':sorted(tags[p['id']]|subjects(clean(p['text']))),
-                     'linked':list(references.get(p['id'],{}).values()),
+                     'linked':list(references.get(p['id'],{}).values()),'ocr_warning':p.get('ocr_warning'),
                      'local':bool(tags[p['id']]),'heading':is_heading(p['text']),
                      'checks':checks[p['id']],'issues':issues[p['id']],**links['by_clause'][p['id']]}
             for p in kit.contract['clauses']}

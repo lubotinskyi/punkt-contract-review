@@ -5,6 +5,7 @@ import ssl
 import threading
 import time
 import uuid
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 import httpx
@@ -12,6 +13,30 @@ import httpx
 from .documents import numeric_checks
 from .oauth import protect
 from .rule_checks import evaluate_rules, add_missing_findings
+
+
+class RateLimitError(ValueError):
+    def __init__(self,endpoint,delay):
+        self.delay=delay
+        super().__init__(f"GigaChat: HTTP 429 ({endpoint})")
+
+
+def retry_seconds(value,now=None):
+    """Retry only on an explicit, short server delay. Never guess quota reset."""
+    if not value or len(value)>80:
+        return None
+    raw=value.strip()
+    if raw.isascii() and raw.isdigit():
+        delay=int(raw)
+    else:
+        try:
+            when=parsedate_to_datetime(raw)
+            if not when.tzinfo:
+                return None
+            delay=when.timestamp()-(time.time() if now is None else now)
+        except (ValueError,TypeError,OverflowError,OSError):
+            return None
+    return delay if 0<=delay<=15 else None
 
 
 class GigaChat:
@@ -57,6 +82,8 @@ class GigaChat:
             r.raise_for_status()
             return r.json()
         except httpx.HTTPStatusError as exc:
+            if exc.response.status_code==429:
+                raise RateLimitError(url.split('/')[-1],retry_seconds(exc.response.headers.get('Retry-After'))) from None
             raise ValueError(f"GigaChat: HTTP {exc.response.status_code} ({url.split('/')[-1]})") from None
         except httpx.RequestError as exc:
             raise ValueError(f"GigaChat: ошибка соединения ({type(exc).__name__})") from None
@@ -76,15 +103,18 @@ class GigaChat:
         return self.catalog
 
     def review_gaps(self, model, packet, instructions, budget):
-        fields={'clause_id':{'type':'string','enum':list(packet['clauses'])},
+        comparison='pairs' in packet
+        positive='соответствует' if comparison else 'без нового замечания'
+        choices=sorted({cid for ids in packet['pairs'].values() for cid in ids}) if comparison else list(packet['clauses'])
+        fields={'clause_id':{'type':'string','enum':choices},
                 'excerpt':{'type':'string','description':'Точный отрывок данного пункта на 3–7 слов.'},
                 'explanation':{'type':'string','description':'Что конкретно требует этот пункт, есть ли исключение?'},
-                'status':{'type':'string','enum':['без нового замечания','нарушение','на согласование','нужны данные']},
-                'rule_id':{'type':'string','enum':['',*packet['rules']]},
+                'status':{'type':'string','enum':[positive,'нарушение','на согласование','нужны данные']},
+                'rule_id':{'type':'string','enum':list(packet['rules']) if comparison else ['',*packet['rules']]},
                 'suggestion':{'type':'string'}}
         checks={'type':'array','items':{'type':'object','properties':fields,
                  'required':['clause_id','excerpt','explanation','status','rule_id']}}
-        tool={'name':'check_clauses','description':'Сверить пропущенные пункты с требованиями',
+        tool={'name':'check_clauses','description':'Сверить указанные пункты с требованиями',
               'parameters':{'type':'object','properties':{'checks':checks},'required':['checks']}}
         return self.response(model,[{'role':'user','content':json.dumps(packet,ensure_ascii=False,separators=(',',':'))}],
                              [tool],instructions,budget)

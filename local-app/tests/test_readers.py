@@ -101,3 +101,15 @@ BT /F 10 Tf 20 70 Td (Footer) Tj ET"""
     doc = parse_document('table.pdf',data,'specification')
     assert doc['text'].splitlines()==['Header','Item | Price','Monitor | 40000','Footer']
     assert doc['clauses'][2]['location']=='табл. 1, строка 2'
+
+
+def test_ocr_continuation_and_uncertain_percent_keep_original(monkeypatch):
+    scan=('1. Поставщик направляет условия к\nспецификации 1.\n2. Срок передачи 4 дня.\n'
+          'З. Аванс составляет 200/0 от цены.\n4. Оплата по счёту 200/01.')
+    monkeypatch.setattr(pdf_reader,'recognize',lambda page,n:scan)
+    doc=pages(monkeypatch,'')
+    assert len(doc['clauses'])==4 and doc['clauses'][0]['text'].endswith('к спецификации 1.')
+    assert '200/0' in doc['clauses'][2]['text']
+    assert doc['clauses'][2]['ocr_warning']
+    assert 'ocr_warning' not in doc['clauses'][3]
+    assert not any(c.get('ocr_warning') for c in pages(monkeypatch,scan)['clauses'])

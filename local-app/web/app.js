@@ -293,7 +293,7 @@ function renderReviewOverview(findings){
  const byEvidence=new Set(compliant.map(r=>r.evidence?.clause_id));
  $('contracttext').replaceChildren(...taskDocs[current.request.contract_id].clauses.map(clause=>{
   const finding=annotated.get(clause.id);
-  const status=finding?.category||(byEvidence.has(clause.id)&&!current.coverage_summary?.unread.includes(clause.id)?'соответствует':'');
+  const status=finding?.category||(byEvidence.has(clause.id)&&!current.coverage?.[clause.id]?.ocr_warning&&!current.coverage_summary?.unread.includes(clause.id)?'соответствует':'');
   const row=el('div',undefined,'clause');
   row.id='clause-'+clause.id;
   row.classList.toggle('selected',row.id===selected);
@@ -587,7 +587,7 @@ async function loadLogs(){
   const card=el('details',undefined,'review-log');
   const header=el('summary');
   header.append(el('code',step.tool),el('span',(step.elapsed_ms??0)+' мс · '+(step.tokens??0)+' токенов'));
-  const names={check_clauses:'Повторная сверка пунктов',review_coverage:'Полнота проверки',lawyer_save:'Правки юриста',human_approval:'Подтверждение юриста',test_delivery:'Запись в тестовый ящик',verified_sources:'Проверенные основания',search_template:'Поиск по форме',search_contract:'Поиск по договору',search_policy:'Поиск по положениям',search_specification:'Поиск по спецификации',check_numbers:'Сверка чисел',lookup_supplier:'Реквизиты поставщика',audit_conditions:'Проверка условий',retrieve_sources:'Подбор оснований',read_clause:'Чтение пункта',llm:'Ответ модели',finish_review:'Проверка вывода',validation_stop:'Проверка ссылок остановлена',llm_error:'Ошибка GigaChat',error:'Причина остановки',cancelled:'Остановлено',resume:'Возобновление',escalation:'Передано юристу',validate_findings:'Проверка цитат'};
+  const names={repair_sources:'Исправление ссылок',compare_rules:'Повторная сверка выводов',retry_wait:'Пауза по запросу GigaChat',check_clauses:'Повторная сверка пунктов',review_coverage:'Полнота проверки',lawyer_save:'Правки юриста',human_approval:'Подтверждение юриста',test_delivery:'Запись в тестовый ящик',verified_sources:'Проверенные основания',search_template:'Поиск по форме',search_contract:'Поиск по договору',search_policy:'Поиск по положениям',search_specification:'Поиск по спецификации',check_numbers:'Сверка чисел',lookup_supplier:'Реквизиты поставщика',audit_conditions:'Проверка условий',retrieve_sources:'Подбор оснований',read_clause:'Чтение пункта',llm:'Ответ модели',finish_review:'Проверка вывода',validation_stop:'Проверка ссылок остановлена',llm_error:'Ошибка GigaChat',error:'Причина остановки',cancelled:'Остановлено',resume:'Возобновление',escalation:'Передано юристу',validate_findings:'Проверка цитат'};
   header.prepend(el('strong',names[step.tool]||'Вызов инструмента'));
   card.append(header);
   if(['error','llm_error','validation_stop','cancelled'].includes(step.tool)||step.result?.valid===false){
@@ -691,7 +691,8 @@ function pendingChecks(){
  if(!state)return [];
  const source=current.request.mode==='gigachat'?state.unread:Object.keys(current.coverage).filter(
   key=>!current.coverage[key].heading&&!state.local.includes(key));
- return source.filter(key=>!current.manual_checks?.[key]);
+ const doubtful=Object.keys(current.coverage||{}).filter(key=>current.coverage[key].ocr_warning);
+ return [...new Set([...doubtful,...source])].filter(key=>!current.manual_checks?.[key]);
 }
 function renderGaps(){
  const box=$('coverage-gap'), pending=pendingChecks();
@@ -723,16 +724,17 @@ function clauseAudit(row,clause){
  const title=el('summary');
  const live=current.request.mode==='gigachat';
  const local=state.local.includes(key);
- const missing=live?state.unread.includes(key):!local;
+ const missing=info.ocr_warning||(live?state.unread.includes(key):!local);
  const update=()=>{
   const manual=current.manual_checks?.[key];
   title.textContent=manual?'Сверено юристом':missing?'Нужна ручная сверка':'Что проверено';
   panel.classList.toggle('needs-review',missing&&!manual);
  };
  update();panel.append(title);
+ if(info.ocr_warning)panel.append(el('strong',info.ocr_warning));
  panel.append(el('p',local?'Есть локальный вывод по условию.':info.local?'Условие распознано без локального вывода.':'Локального вывода нет.'));
  const rules=current.result?.rule_checks||[];
- if(live)panel.append(el('p',missing?'Модель не подтвердила чтение.':'Модель отметила пункт изученным. Это не гарантирует соответствие.'));
+ if(live)panel.append(el('p',state.unread.includes(key)?'Модель не подтвердила чтение.':'Модель отметила пункт изученным. Это не гарантирует соответствие.'));
  if(current.gap_notes?.[key])panel.append(el('p','Повторная сверка · '+current.gap_notes[key]));
  for(const check of info.checks||[]){
   const rule=rules.find(r=>r.id===check.id);

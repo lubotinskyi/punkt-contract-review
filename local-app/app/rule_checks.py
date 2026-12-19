@@ -70,7 +70,9 @@ def add_missing_findings(result, kit, covered_clauses=()):
         if rule.status not in ('недостаточно данных', 'не проверено'):
             continue
         key = 'missing-' + rule.id
-        if key in existing or (rule.evidence and rule.evidence.clause_id in covered_clauses):
+        if (key in existing or (rule.evidence and rule.evidence.clause_id in covered_clauses)
+                or (not rule.evidence and any(rule.basis in f.evidence and f.category=='нужны данные'
+                                              and not f.id.startswith('missing-') for f in result.findings))):
             continue
         if len(result.findings) >= 200:
             message = 'Достигнут лимит в 200 замечаний. Остальные открытые вопросы перечислены по правилам.'

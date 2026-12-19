@@ -35,6 +35,9 @@ def parse_document(name, data, role):
         if SECTION.match(text) and len(text)<160 and not (location or '').startswith('табл.'):
             section = text
         clause = {'id':f'p{i}', 'text':text, 'page':page, 'location':location or None}
+        if location=='OCR' and re.search(r'(?<!\w)\d+(?:[,.]\d+)?[0оo]\s*[/\\]\s*[0оo](?!\w)',text,re.I):
+            clause['ocr_warning']='Похоже, OCR неверно прочитал знак процента. Сверьте число со сканом.'
+            warnings.append(f'Стр. {page}. '+clause['ocr_warning'])
         if section:
             clause['section'] = section
         if end != page:

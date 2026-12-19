@@ -3,10 +3,12 @@ import re
 import time
 from pydantic import ValidationError
 from .models import ReviewResult, Finding
+from .giga import RateLimitError
+from .recheck import comparison_packet, apply_comparisons, exact_excerpt, RECHECK_GUIDE, source_repair, REPAIR_GUIDE
 from .retrieval import alignment
 from .diagnostics import safe_message, diagnosis as failure_report, issue_locations
 from .conditions import arithmetic, numeric_finding
-from .audit import pack_context, coverage, local_matrix, matrix_findings, without_commands, warnings, topic
+from .audit import pack_context, coverage, local_matrix, matrix_findings, without_commands, warnings, topic, protect_scan_values
 from .terms import conflicts, unresolved_references, linked_clauses, clause_numbers, obligation_hints
 from .rule_checks import CLASSIFICATION_GUIDE, SECURITY_GUIDE, policy_rules, add_missing_findings
 from .documents import citation, delivery_exceptions, search, numeric_checks, lookup_supplier, validate_result
@@ -340,7 +342,7 @@ def reconcile_rules(result, kit, rules, draft):
     kept=[]
     for f in result.findings:
         if (schedule and f.category==schedule.category and f.contract in (schedule.contract,*schedule.evidence)
-                and f.id in ('schedule','payment','advance')
+                and re.sub(r'-\d+$','',f.id) in ('schedule','payment','advance')
                 and re.search(r'100\s*%|сто процент|(?:аванс|предоплат).{0,95}(?:остат[ок]|окончательн).{0,50}(?:сумм|итог|вместе)',
                               f.title+' '+f.explanation,re.I)
                 and f.evidence and all(rule_subject(ref.quote)=='advance' for ref in f.evidence)
@@ -424,6 +426,7 @@ def reconcile_rules(result, kit, rules, draft):
         issue=next((f for f in result.findings if row.basis in f.evidence and f.category in ('нарушение','на согласование')),None)
         if issue:
             row.status,row.evidence,row.explanation='расхождение',issue.contract,issue.explanation
+    protect_scan_values(kit,result)
     matrix_findings(result)
     covered_clauses.update(f.contract.clause_id for f in draft.findings if f.category=='нужны данные')
     for note in warnings(kit):
@@ -694,13 +697,18 @@ def gap_packet(kit, task, result):
                  if f.contract.clause_id in chosen and not f.id.startswith('missing-')][:20]))
 
 
-def apply_gap_checks(kit, packet, output, result, task):
+def read_checks(output):
     calls=[x for x in output if x.get('name')=='check_clauses' and x.get('type')=='function_call']
     if len(calls)!=1:
         raise ValueError('Модель не вернула проверку пропущенных пунктов.')
     checks=json.loads(calls[0]['arguments']).get('checks')
     if not isinstance(checks,list) or len(checks)>20:
         raise ValueError('Неверный формат повторной проверки.')
+    return checks
+
+
+def apply_gap_checks(kit, packet, output, result, task):
+    checks=read_checks(output)
     rows={r.id:r for r in result.rule_checks}
     clauses={c['id']:c for c in kit.contract['clauses']}
     accepted={}
@@ -713,9 +721,8 @@ def apply_gap_checks(kit, packet, output, result, task):
             continue
         if key not in packet['clauses'] or key in accepted or not 5<=len(reason.strip())<=1000:
             continue
-        excerpt=' '.join(snippet.split())
-        original=' '.join(clauses[key]['text'].split())
-        if len(excerpt)<min(12,len(original)) or excerpt not in original or excerpt not in ' '.join(packet['clauses'][key].split()):
+        original=clauses[key]['text']
+        if not exact_excerpt(snippet,original,packet['clauses'][key]):
             continue
         if status!='без нового замечания':
             if status not in ('нарушение','на согласование','нужны данные') or rid not in packet['rules']:
@@ -764,6 +771,36 @@ def run_review(store,oauth,id):
         nonlocal stage
         stage=label
         return store.checkpoint(t,stage,elapsed_before+time.monotonic()-started)
+    cancelled=object()
+    def model_call(request,*args):
+        try:
+            return request(*args)
+        except RateLimitError as busy:
+            # At most one extra HTTP attempt for the entire task, even on resume.
+            # Reserve the client's timeout and never retry an unspecified quota error.
+            if (busy.delay is None or t.get('retried_429') or
+                    time.monotonic()-started+busy.delay+90>=600):
+                raise
+            t['retried_429']=True
+            previous=stage
+            wait_started=time.monotonic()
+            label=f'Ограничение GigaChat. Повтор через {busy.delay:g} с'
+            if not checkpoint(label):
+                return cancelled
+            until=wait_started+busy.delay
+            while (remaining:=until-time.monotonic())>0:
+                time.sleep(min(0.5,remaining))
+                if store.task(id).get('cancel_requested'):
+                    checkpoint(label)
+                    return cancelled
+            store.log(id,'retry_wait',{'step':t['steps']+1,'http':429},
+                      {'retry_after':busy.delay},time.monotonic()-wait_started)
+            if not checkpoint(previous):
+                return cancelled
+            if time.monotonic()-started+90>=600:
+                raise
+        return request(*args)
+
     t.pop('diagnostic',None)
     t.pop('finish_only',None)
     t.pop('read_requests',None)
@@ -883,9 +920,15 @@ def run_review(store,oauth,id):
             args_budget = [t['request']['max_tokens'] - t['tokens']]
             try:
                 offered=tools
-                if t.get('finish_only'):
+                repair=source_repair(history,t.get('repair')) if t.get('validation_failures') else None
+                if t.get('finish_only') or repair:
                     offered=[tool for tool in tools if tool['name']=='finish_review']
-                response=oauth.response(t['request']['model'],history,offered,instructions,*args_budget)
+                if repair:
+                    store.log(id,'repair_sources',{'clauses':repair[2]}, {'retained':len(t['repair']['findings'])})
+                response=model_call(oauth.response,t['request']['model'],repair[0] if repair else history,
+                                    offered,REPAIR_GUIDE if repair else instructions,*args_budget)
+                if response is cancelled:
+                    return
             except Exception as request_error:
                 store.log(id, 'llm_error', {'model': t['request']['model'], 'step': t['steps'] + 1},
                           {'type': type(request_error).__name__, 'message': safe_message(request_error)},
@@ -926,6 +969,11 @@ def run_review(store,oauth,id):
                         if name == 'finish_review' and args in ({}, {'result': {}}) and t.get('validated_draft'):
                             args = {'result': t['validated_draft']}
                         elif isinstance(args.get('result'),dict):
+                            if repair:
+                                args['result']['reviewed_clause_ids']=repair[1]
+                                notes=args['result'].get('limitations',[])
+                                if isinstance(notes,list):
+                                    args['result']['limitations']=[*repair[3],*notes][:100]
                             args={'result':prepare_answer(args['result'],kit,rules,draft,t)}
                         if name=='validate_findings':
                             t.pop('validated_draft',None)
@@ -1028,31 +1076,52 @@ def run_review(store,oauth,id):
             if not checkpoint(stage):
                 return
             if final:
-                packet=gap_packet(kit,t,final) if hasattr(oauth,'review_gaps') else None
+                packet=None
+                if hasattr(oauth,'review_gaps'):
+                    packet=gap_packet(kit,t,final) or comparison_packet(kit,draft,final)
+                disputed=bool(packet and 'pairs' in packet)
                 budget=t['request']['max_tokens']-t['tokens']
                 if (packet and t['steps']<t['request']['max_steps'] and budget>=3200
                         and time.monotonic()-started<510):
-                    if not checkpoint('Сверка пропущенных пунктов'):
+                    if not checkpoint('Проверка спорных выводов' if disputed else 'Сверка пропущенных пунктов'):
                         return
                     tick=time.monotonic()
                     requested=list(packet['clauses'])
                     used=0
                     try:
-                        response=oauth.review_gaps(t['request']['model'],packet,GAP_GUIDE,budget)
+                        guide=RECHECK_GUIDE if disputed else GAP_GUIDE
+                        response=model_call(oauth.review_gaps,t['request']['model'],packet,guide,budget)
+                        if response is cancelled:
+                            return
                         used=(response.get('usage') or {}).get('total_tokens',0)
                         t['tokens']+=used
                         t['steps']+=1
                         if used>budget:
                             raise ValueError('Исчерпан бюджет повторной сверки.')
-                        final=apply_gap_checks(kit,packet,response.get('output',[]),final.model_copy(deep=True),t)
-                        outcome={'confirmed':list(t['gap_notes']),'remaining':[k for k in requested if k not in t['gap_notes']]}
+                        output=response.get('output',[])
+                        if disputed:
+                            revised=final.model_copy(deep=True)
+                            changes,reasons=apply_comparisons(kit,packet,read_checks(output),revised)
+                            if not validate_result(revised,kit.docs,kit.contract)['valid']:
+                                raise ValueError('Ссылки повторной сверки не подтверждены.')
+                            remaining=[k for k in packet['rules'] if k not in changes]
+                            outcome={'changes':changes,'remaining_rules':remaining,'reasons':reasons}
+                            if remaining:
+                                revised.limitations=['Повторная сверка не подтвердила часть выводов. Проверьте спорные условия вручную.',*revised.limitations[:99]]
+                            final=revised
+                        else:
+                            final=apply_gap_checks(kit,packet,output,final.model_copy(deep=True),t)
+                            outcome={'confirmed':list(t['gap_notes']),'remaining':[k for k in requested if k not in t['gap_notes']]}
                     except (ValueError,TypeError,KeyError,AttributeError) as exc:
                         outcome={'error':safe_message(exc),'remaining':requested}
                         final.limitations=['Повторная сверка не завершена. Первые выводы сохранены. '+safe_message(exc),*final.limitations[:99]]
-                    store.log(id,'check_clauses',{'clauses':requested},outcome,time.monotonic()-tick,used)
+                    store.log(id,'compare_rules' if disputed else 'check_clauses',{'clauses':requested},outcome,time.monotonic()-tick,used)
                     t['result']=final.model_dump()
                     if not checkpoint('Проверка итоговых ссылок'):
                         return
+                elif disputed:
+                    final.limitations=['На повторную сверку спорных условий не хватило бюджета. Проверьте их вручную.',*final.limitations[:99]]
+                protect_scan_values(kit,final)
                 unconfirmed=sorted(set(t['coverage'])-set(final.reviewed_clause_ids))
                 unread=[k for k in unconfirmed if not t['coverage'][k]['heading']]
                 store.log(id,'review_coverage',{},dict(total=len(kit.contract['clauses']),

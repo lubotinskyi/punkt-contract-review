@@ -679,7 +679,7 @@ def test_server_internal_conflict_keeps_verified_pair_without_external_duplicate
     assert actual['evidence'][0]['clause_id']=='p10'
 
 
-@pytest.mark.parametrize('which',['repeat','balance','new','other'])
+@pytest.mark.parametrize('which',['repeat','balance','renamed','new','other'])
 def test_schedule_is_not_an_additional_advance_breach(tmp_path,which):
     text=BASE+'\n8. Окончательный платёж 70%.'
     store,t,kit=create(tmp_path,text,'gigachat','9. Должен быть приложен график.' if which=='new' else '')
@@ -689,8 +689,8 @@ def test_schedule_is_not_an_additional_advance_breach(tmp_path,which):
             issue=payload['findings'][0]
             assert issue['id']=='schedule'
             issue.update(id='payment',title='Доли платежей',explanation='Сумма аванса и остатка меньше 100%.')
-            if which=='balance':
-                issue.update(contract=issue['evidence'][0],
+            if which in ('balance','renamed'):
+                issue.update(id='payment-2' if which=='renamed' else 'payment',contract=issue['evidence'][0],
                              explanation='Аванс 20% и окончательный платёж 70% в сумме составляют 90% цены договора.')
             issue['evidence']=[dict(document_id='policy',clause_id='p5'),
                                dict(document_id='template',clause_id='p6')]
@@ -703,7 +703,7 @@ def test_schedule_is_not_an_additional_advance_breach(tmp_path,which):
     saved=store.task(t['id'])
     assert saved['status']=='completed'
     ids={f['id'] for f in saved['result']['findings']}
-    assert 'schedule' in ids and ('payment' in ids)==(which in ('new','other'))
+    assert 'schedule' in ids and ('payment' in ids)==(which in ('new','other')) and 'payment-2' not in ids
 
 
 @pytest.mark.parametrize('basis',['p11','p999'])
@@ -873,3 +873,82 @@ def test_separate_security_deposit_has_explicit_anchor_for_cumulative_threshold(
             assert '20%' in row['explanation'] and 'не засчитывается' in row['explanation']
         else:
             assert row['status']!='соответствует'
+
+
+@pytest.mark.parametrize('variant',['linked','equal','wrong','duplicate','interrupted','no_budget'])
+def test_focused_recheck_never_discards_calculations_or_unverified_issues(tmp_path,variant):
+    extra='\n8. Перечень получателей определён в пункте 9.\n9. Письма получают сотрудники и внешние эксперты.'
+    if variant=='equal':
+        extra='\n8. Письма получают только работники компании.'
+    store,t,kit=create(tmp_path,BASE.replace('Аванс 20','Аванс 45')+extra,'gigachat',
+                       '9. Письма выдаются исключительно сотрудникам компании.')
+    class Model:
+        calls=0
+        def response(self,*args):
+            explanation=('По смыслу соответствует норме, но слова отличаются.'
+                         if variant=='equal' else 'Письма доступны также внешним экспертам.')
+            data=dict(summary='Отчёт',reviewed_clause_ids=[p['id'] for p in kit.contract['clauses']],limitations=[],
+                      rule_checks=[dict(id='p11',clause_id='p9',status='расхождение',explanation=explanation)],
+                      additional_findings=[dict(id='obligation',title='Получатели писем',category='нарушение',
+                            explanation=explanation,contract={'clause_id':'p9'},
+                            evidence=[dict(document_id='policy',clause_id='p11')])])
+            answer=reply('finish_review',{'result':data})
+            if variant=='no_budget':
+                answer['usage']['total_tokens']=95000
+            return answer
+        def review_gaps(self,model,packet,instructions,budget):
+            self.calls+=1
+            assert set(packet['rules'])=={'p11'} and 'p5' not in packet['clauses']
+            if variant=='interrupted':
+                raise ValueError('GigaChat: HTTP 429 (completions)')
+            check=dict(rule_id='p11',clause_id='p10',excerpt='сотрудники и внешние эксперты',
+                       status='нарушение',explanation='Внешние эксперты не являются сотрудниками.',
+                       suggestion='Ограничить перечень сотрудниками.')
+            if variant=='equal':
+                check.update(clause_id='p9',excerpt='только работники компании',status='соответствует',
+                             explanation='Работники компании и её сотрудники — один и тот же круг получателей.')
+            if variant=='wrong':
+                check.update(excerpt='Не существующая в тексте цитата',status='соответствует')
+            return reply('check_clauses',dict(checks=[check]* (2 if variant=='duplicate' else 1)))
+    model=Model()
+    run_review(store,model,t['id'])
+    saved=store.task(t['id'])
+    assert saved['status']=='completed',saved['error']
+    issues={f['id']:f for f in saved['result']['findings']}
+    assert model.calls==(0 if variant=='no_budget' else 1)
+    assert 'advance' in issues
+    row=saved['result']['rule_checks'][-1]
+    if variant=='equal':
+        assert set(issues)=={'advance'} and row['status']=='соответствует'
+    else:
+        expected='p10' if variant=='linked' else 'p9'
+        assert issues['obligation']['contract']['clause_id']==expected
+        assert row['evidence']['clause_id']==expected and row['status']=='расхождение'
+    if variant not in ('equal','linked'):
+        assert any('свер' in line.lower() and 'повторн' in line.lower() for line in saved['result']['limitations'])
+
+
+@pytest.mark.parametrize('mode',['demo','gigachat'])
+def test_suspicious_scan_value_is_held_for_lawyer_even_if_model_reports_compliance(tmp_path,mode):
+    from app.audit import coverage_summary
+    store,t,kit=create(tmp_path,BASE,mode)
+    kit.contract['clauses'][4]['ocr_warning']='Сверьте число с оригиналом.'
+    kit.contract['clauses'][4]['text']='4. Аванс 200/0.'
+    request=dict(t['request'],contract_id=store.put_document(dict(kit.contract,id='scan'))['id'])
+    t=store.create(request)
+    class Model:
+        def response(self,*args):
+            return reply('finish_review',{'result':dict(summary='Итог',limitations=[],findings=[],
+                reviewed_clause_ids=[p['id'] for p in kit.contract['clauses']],
+                rule_checks=[dict(id='p5',status='соответствует',clause_id='p5',explanation='Допустимый аванс.')])})
+    run_review(store,Model(),t['id'])
+    saved=store.task(t['id'])
+    assert saved['status']=='completed',saved['error']
+    assert 'p5' in coverage_summary(saved)['pending']
+    row=next(r for r in saved['result']['rule_checks'] if r['id']=='p5')
+    assert row['status']=='недостаточно данных' and row['evidence']['clause_id']=='p5'
+    relevant=[f for f in saved['result']['findings'] if f['contract']['clause_id']=='p5']
+    assert len(relevant)==1 and relevant[0]['category']=='нужны данные'
+    assert '200/0' in relevant[0]['contract']['quote']
+    saved['manual_checks']={'p5':'Сверено с бумажным оригиналом.'}
+    assert 'p5' not in coverage_summary(saved)['pending']
