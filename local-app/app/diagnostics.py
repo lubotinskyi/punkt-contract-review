@@ -1,5 +1,6 @@
 """Short recovery advice and safe task diagnostics for the local review log."""
 import re
+from collections import Counter
 
 
 def safe_message(error):
@@ -54,7 +55,9 @@ def issue_locations(payload,errors,contract):
 def compact_log(tool,args,result):
     if tool in ('finish_review','validate_findings') and isinstance(args,dict) and isinstance(args.get('result'),dict):
         body=args['result']
-        args={'findings':[str(f.get('id'))[:80] for f in (body.get('findings') or []) if isinstance(f,dict)][:200]
+        rows=body.get('rule_checks')
+        keys=[str(r.get('id',''))[:80] for r in rows[:400] if isinstance(r,dict)] if isinstance(rows,list) else []
+        args={'repeated_rules':[k for k,n in Counter(keys).items() if n>1],'findings':[str(f.get('id'))[:80] for f in (body.get('findings') or []) if isinstance(f,dict)][:200]
               if isinstance(body.get('findings'),list) else [],
               'rule_count':len(body['rule_checks']) if isinstance(body.get('rule_checks'),list) else 0}
     if tool=='lookup_supplier' and isinstance(result,dict):

@@ -297,3 +297,19 @@ def test_live_log_records_request_before_answer_and_explains_restart(tmp_path):
     assert recovered.task(t['id'])['diagnostic']['stage']=='Повторная сверка'
     assert recovered.logs(t['id'])[-1]['tool']=='restart'
     assert recovered.logs(t['id'])[-1]['result']['action']
+
+
+def test_repeated_rule_shows_printed_number_in_log_and_avoids_guessing(tmp_path):
+    store,t,kit=create(tmp_path,BASE,'gigachat')
+    class Client:
+        def response(self,*args):
+            row=dict(id='p3',clause_id='p3',status='соответствует',explanation='Срок подходит.')
+            return reply('finish_review',{'result':dict(summary='Итог',limitations=[],findings=[],
+                         reviewed_clause_ids=[],rule_checks=[row,row])})
+    run_review(store,Client(),t['id'])
+    saved=store.task(t['id'])
+    assert saved['status']=='interrupted' and saved['steps']==3
+    assert 'повторила § 1 положения (p3)' in saved['error']
+    assert 'несколько строк' in saved['error']
+    failed=[x for x in store.logs(t['id']) if x['tool']=='finish_review']
+    assert len(failed)==3 and all(x['arguments']['repeated_rules']==['p3'] for x in failed)

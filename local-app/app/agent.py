@@ -306,8 +306,14 @@ def reconcile_rules(result, kit, rules, draft):
     contract_clauses = {clause['id']: clause['text'] for clause in kit.contract['clauses']}
     for row in result.rule_checks:
         expected = rules.get(row.id)
-        if expected is None or row.id in supplied or expected.basis != row.basis:
-            raise ValueError('Неверная или повторная ссылка на правило: ' + row.id)
+        if expected is None:
+            raise ValueError(f'Модель сослалась на отсутствующее правило ({row.id}). Используй ключ из rules.')
+        label=re.match(r'^\s*(\d+(?:\.\d+)*)[.)]\s',expected.basis.quote)
+        rule_name=('§ '+label[1]+' положения ' if label else 'правило ')+f'({row.id})'
+        if row.id in supplied:
+            raise ValueError(f'Модель повторила {rule_name} в матрице. Объедини выводы по всем пунктам договора в одну строку rule_checks.')
+        if expected.basis != row.basis:
+            raise ValueError(f'Для {rule_name} модель указала другой источник. Сверь document_id и clause_id с rules[{row.id}].basis.')
         if row.status in ('соответствует', 'расхождение') and row.evidence is None:
             raise ValueError(f'rule_checks[{row.id}].clause_id: укажи существующий пункт договора для статуса {row.status}.')
         if row.evidence and row.evidence.document_id == kit.contract['id']:
@@ -630,6 +636,8 @@ def remember_valid_items(task,kit,payload,rules):
 
 def validation_diagnosis(errors):
     details = '; '.join(dict.fromkeys(str(error) for error in errors if error))
+    if 'Модель повторила' in details:
+        return details.split(' Объедини')[0]+' По одному правилу получено несколько строк вместо одного итога. Сверьте все связанные пункты договора.'
     if 'пункт договора не подтверждает внешнюю норму' in details:
         return 'Модель сослалась на сам договор вместо независимого основания. Проверьте указанную норму или строку спецификации. '+details
     if 'нет точной цитаты договора' in details:
