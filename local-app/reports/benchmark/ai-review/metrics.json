@@ -1,0 +1,17 @@
+{
+  "cases": 40,
+  "cards": 54,
+  "rejected": 4,
+  "wrong_categories": 4,
+  "wrong_refs": 1,
+  "with_refs": 52,
+  "missed": 2,
+  "corrected": 7,
+  "false_positives": 2,
+  "other_rejections": 2,
+  "unspecified": 0,
+  "rejection_rate": 0.0741,
+  "category_error_rate": 0.0741,
+  "reference_error_rate": 0.0192,
+  "false_positive_rate": 0.037
+}
