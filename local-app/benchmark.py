@@ -22,6 +22,8 @@ ROOT=Path(__file__).resolve().parent
 DATA=ROOT/'examples'/'benchmark'
 MODEL='GigaChat-3-Ultra'
 MANIFESTS={
+    'transfer':'07b4fdb4f456505124ab7ec56dfc13eedfb73a770c54c38ed5dc8af4abd97967',
+    'nuance':'0660b79e04fe78bad400df2dbe66542b144a44a33b502db42147fc0aab1618ab',
     'final':'5ec7ff82fa71965d444349db4fb9c22c4c545cfeb6071eeb6b03f87a01e73337',
     'complex':'a2962006e0937e76cf73c7df14d1d1bfea770fbb11434da8f705f8724bb337e4',
     'intervals':'5efd9e8f8d3c10c8c689fdd87210781a64083d1f35073b8100a655fee633c423',

@@ -12,17 +12,42 @@ from .terms import linked_clauses
 
 RECHECK_GUIDE=SECURITY_GUIDE+(
     ' Независимо сравни каждое требование rules только с указанными для него пунктами pairs. '
-    'Для каждого rule_id верни одну строку checks. Перечитай связанные пункты вместе. '
-    'В clause_id укажи ключ с решающим условием (состав перечня, исключение), не отсылку к нему. '
+    'Для каждого rule_id дай ровно один вывод. Ключ pN берётся из pairs, не из печатного номера. '
+    'Если разрешён доступ только сотрудникам, ограничить его частью сотрудников допустимо. Перечитай связанные пункты вместе. '
+    'В clause_id укажи только ключ из pairs для этого правила. В excerpt цитируй именно этот пункт. '
+    'Остальные пункты — контекст. Сверяй состав перечня и исключения, а не только общее условие. '
+    'При условном исключении выбери именно исключение, даже если общий пункт соответствует. '
+    'Доступ к реестру или списку проверяй по фактическим получателям, включая сторонние организации. '
+    'Не считай прямой запрет согласуемым без явной оговорки о согласовании. '
     'В excerpt скопируй точные 3–7 слов этого условия. Объясни разрешённое действие и круг лиц. '
     'Если можно исполнить договор и нарушить прямую норму, укажи этот сценарий и статус «нарушение» '
     'или «на согласование» при явно разрешённом согласовании. Иначе статус «соответствует». '
     'Сопоставь роли в сделке, а не названия сторон. Если должник делает работу штатными силами, '
     'учти это при проверке запрета привлечь третьих лиц. Перефразирование допустимо. Если правило '
     'запрещает действие и исполнение точного условия договора уже исключает его, запрет соблюдён. '
+    'Сверяй границы периодов по тексту. Условие после события само по себе не нарушает норму '
+    'о периоде до события. Не предполагай разрыв между событием и оформлением акта без указания '
+    'на разные даты или порядок. Если разрыв указан, найди, кто несёт расходы в этом промежутке. '
     'Не добавляй требований к форме слов или документов, которых нет в норме. '
     'Не выводи отсутствие условия во всём договоре из неполного текста. Если решение невозможно, '
     'укажи «нужны данные» и недостающий факт. Номера пунктов не придумывай.')
+
+
+def list_reference(key,target,texts):
+    return (target and re.search(r'\b(?:из|по|в|согласно)\s+(?:п(?:ункт[ауе]?|\.)|§)\s*\d+(?:\.\d+)*[.]?$',texts[key],re.I)
+                and re.search(r'относятся|включены|входят|являются|исчерпывается|состоят из|[—:]',texts[target],re.I))
+
+
+def conditional_sources(source,texts,requirement):
+    # A default cannot demonstrate that a stricter rule holds in every case.
+    # Require the actual exception, with vocabulary shared by the same duty.
+    def stems(text):
+        return {word[:5] for word in re.findall(r'[а-яё]{5,}',text.lower().replace('ё','е'))
+                if word[:5] not in {'покуп','поста','заказ','прода','сторо','догов','товар','обычн'}}
+    subject=stems(source.quote)|stems(requirement)
+    return [key for key,text in texts.items() if key!=source.clause_id
+            and re.search(r'\b(?:если|в случае|кроме|за исключением|при условии|на период|однако|когда)\b',text,re.I)
+            and subject & stems(text)]
 
 
 def comparison_packet(kit,draft,result):
@@ -42,6 +67,25 @@ def comparison_packet(kit,draft,result):
         if issue and (issue.id in protected or len(issue.evidence)!=1 or issue.category=='допустимо'):
             continue
         source=issue.contract if issue else row.evidence
+        # For short contracts, a missing anchor or a conditional exception
+        # warrants a second reading of the complete text, not just the first hit.
+        unresolved=not issue and row.status in ('не проверено','недостаточно данных')
+        exception=issue and re.search(r'\b(?:обычно|как правило|по общему правилу|во всех случаях)\b',
+                                      source.quote,re.I)
+        period=issue and re.search(r'не охватыва\w* (?:весь )?период|неопредел[её]нность периода|разрыв между',
+                                   issue.explanation,re.I)
+        if (unresolved or exception or period) and 0<len(texts)<=18 and max(map(len,texts.values()))<=3000:
+            candidates=conditional_sources(source,texts,row.requirement) if exception else list(texts)
+            # Keep pointers in context, but do not cite them as proof of membership.
+            candidates=[key for key in candidates if not (len(links.get(key,{}))==1 and
+                        list_reference(key,next(iter(links[key].values())),texts))]
+            if not candidates:
+                continue
+            if sum(map(len,texts.values()))+sum(map(len,rules.values()))+len(row.requirement)<=6500:
+                clauses=texts.copy()
+                rules[row.id]=row.requirement
+                pairs[row.id]=candidates
+                continue
         if not source or source.document_id!=kit.contract['id']:
             continue
         key=source.clause_id
@@ -64,9 +108,7 @@ def comparison_packet(kit,draft,result):
         # A bare reference to a list contains no actual list members. Keep
         # the referring sentence as context, but ask for proof from the list.
         target=relevant[1] if len(relevant)==2 else None
-        if (target and re.search(r'(?:из|по|согласно)\s+(?:п(?:ункт[ау]?|\.)|§)\s*\d+(?:\.\d+)*[.]?$',texts[key],re.I)
-                and key in links.get(target,{}).values()
-                and re.search(r'относятся|включены|входят|являются|[—:]',texts[target],re.I)):
+        if list_reference(key,target,texts):
             relevant=[target]
         elif not issue:
             continue
@@ -75,6 +117,20 @@ def comparison_packet(kit,draft,result):
         pairs[row.id]=relevant
     if rules:
         return without_commands(dict(rules=rules,clauses=clauses,pairs=pairs))
+
+
+def narrower_staff(rule,clause,reason):
+    # Only an explicit subset, same party, no extra recipients or universal right.
+    if not re.search(r'уже,? чем|не охватыва\w* всех|не все[хм]? (?:сотрудник|работник)|сужа\w* круг',reason,re.I):
+        return False
+    if re.search(r'\bне\b|[,;:]|согласован|разрешени|дополнител|все[хм]?|кажд\w*|любо\w*|не только|кроме|исключени|запрещ|нельзя|обязан|не вправе',rule,re.I):
+        return False
+    limit=re.search(r'\b(?:только|исключительно) (?:работник|сотрудник)\w* (покупателя|заказчика|поставщика|продавца)\.?$',rule,re.I)
+    if not limit:
+        return False
+    return bool(re.fullmatch(r'(?:\d+(?:\.\d+)*[.)] )?(?:в (?:перечень|список) входят (?:только |исключительно )|'
+                             r'перечень (?:лиц|получателей) исчерпывается )штатн\w* [а-яё-]+ '+limit[1]+r'\.?',
+                             clause.strip(),re.I))
 
 
 def apply_comparisons(kit,packet,checks,result):
@@ -92,8 +148,14 @@ def apply_comparisons(kit,packet,checks,result):
             continue
         if rid not in packet['pairs']:
             continue
-        if count[rid]!=1 or key not in packet['pairs'][rid] or not 8<=len(reason.strip())<=1000:
-            rejected[rid]='Ответ повторён, неверно выбран пункт или не указано объяснение'
+        if count[rid]!=1:
+            rejected[rid]=f'По одному требованию получено несколько выводов ({count[rid]})'
+            continue
+        if key not in packet['pairs'][rid]:
+            rejected[rid]='Указан пункт вне предложенного списка источников'
+            continue
+        if not 8<=len(reason.strip())<=1000:
+            rejected[rid]='Объяснение должно содержать от 8 до 1000 символов'
             continue
         if not exact_excerpt(snippet,clauses[key]['text'],packet['clauses'][key]):
             rejected[rid]='Отрывок не совпадает с исходным пунктом'
@@ -103,12 +165,19 @@ def apply_comparisons(kit,packet,checks,result):
         if status not in ('соответствует','нарушение','на согласование'):
             rejected[rid]='Модель не смогла сопоставить условия однозначно'
             continue
+        model_status=status
+        if (status!='соответствует' and narrower_staff(row.requirement,clauses[key]['text'],reason)
+                and any(key in refs.values() for refs in linked_clauses(kit.contract).values())):
+            status='соответствует'
+            reason='Перечень ограничен штатными сотрудниками указанной стороны. Норма исключает посторонних, но не требует наделить этим правом весь штат.'
         if not issue and status!='соответствует' and len(result.findings)>=200:
             rejected[rid]='Достигнут лимит замечаний'
             continue
         rejected.pop(rid,None)
-        confirmed[rid]={'previous':(issue.contract if issue else row.evidence).clause_id,'clause_id':key,
+        confirmed[rid]={'previous':issue.contract.clause_id if issue else getattr(row.evidence,'clause_id',None),'clause_id':key,
                         'previous_category':issue.category if issue else row.status,'status':status}
+        if model_status!=status:
+            confirmed[rid].update(model_status=model_status,correction='Ограничение круга сотрудников')
         row.evidence=Citation.model_validate(citation(kit.contract,clauses[key]))
         row.explanation=reason
         if status=='соответствует':
@@ -128,9 +197,9 @@ def apply_comparisons(kit,packet,checks,result):
                 issue.suggestion=proposal[:3000]
         result.findings=[f for f in result.findings if f.id!='missing-'+rid]
     if confirmed:
-        result.summary='Спорные условия сверены повторно. Проверьте выводы и цитаты в матрице правил.'
+        result.summary='Спорные условия сверены повторно. Проверьте выводы и цитаты в чек-листе проверки.'
         if any(c['status']=='соответствует' and c['previous_category']!='соответствует' for c in confirmed.values()):
-            result.limitations=['После повторной сверки часть замечаний снята. Сравните выводы с исходными условиями в матрице. Изменения записаны в журнале.',*result.limitations[:99]]
+            result.limitations=['После повторной сверки часть замечаний снята. Сравните выводы с исходными условиями в чек-листе. Изменения записаны в журнале.',*result.limitations[:99]]
     return confirmed,rejected
 
 

@@ -311,6 +311,18 @@ def reconcile_rules(result, kit, rules, draft):
         label=re.match(r'^\s*(\d+(?:\.\d+)*)[.)]\s',expected.basis.quote)
         rule_name=('§ '+label[1]+' положения ' if label else 'правило ')+f'({row.id})'
         if row.id in supplied:
+            # Separate lots can produce one row per shipment. Collapse only when
+            # every cited deadline independently passed the same policy limit.
+            prev=supplied[row.id]
+            if (prev.status==row.status=='соответствует' and prev.basis==row.basis==expected.basis
+                    and prev.evidence and row.evidence and prev.evidence!=row.evidence
+                    and rule_subject(expected.requirement)=='delivery'):
+                verified=[c['observed'][0]['source'] for c in kit.call('check_numbers',{})
+                          if re.fullmatch(r'delivery-\d+',c['field']) and c['status']=='ok'
+                          and c['limits'][0]['source']==expected.basis.model_dump()]
+                if all(e.model_dump() in verified for e in (prev.evidence,row.evidence)):
+                    if any(r.id==row.id and r.status=='соответствует' for r in draft.rule_checks):
+                        continue
             raise ValueError(f'Модель повторила {rule_name} в матрице. Объедини выводы по всем пунктам договора в одну строку rule_checks.')
         if expected.basis != row.basis:
             raise ValueError(f'Для {rule_name} модель указала другой источник. Сверь document_id и clause_id с rules[{row.id}].basis.')
@@ -331,6 +343,13 @@ def reconcile_rules(result, kit, rules, draft):
         if local.id not in rules or local.status=='не проверено':
             continue
         model_row=supplied.get(local.id)
+        if (model_row and local.status=='недостаточно данных' and topic(local)=='total'
+                and model_row.evidence==local.evidence
+                and any(f.id.startswith('written-') and f.contract==local.evidence for f in draft.findings)
+                and any(c['field']=='total' and c['status']=='ok' for c in kit.call('check_numbers',{}))):
+            # A matching numerical total with conflicting words needs clarification.
+            supplied[local.id]=local
+            continue
         if (not model_row or model_row.status in (local.status,'не проверено') or local.status=='расхождение' or
                 (local.status=='соответствует' and model_row.status=='недостаточно данных' and
                  topic(local) in ('units','acceptance','supplier','total')) or
@@ -349,10 +368,12 @@ def reconcile_rules(result, kit, rules, draft):
     for f in result.findings:
         if (schedule and f.category==schedule.category and f.contract in (schedule.contract,*schedule.evidence)
                 and re.sub(r'-\d+$','',f.id) in ('schedule','payment','advance')
-                and re.search(r'100\s*%|сто процент|(?:аванс|предоплат).{0,95}(?:остат[ок]|окончательн).{0,50}(?:сумм|итог|вместе)',
+                and re.search(r'100\s*%|сто процент|в сумме да[юеё]т|не распределен|(?:аванс|предоплат).{0,95}(?:остат[ок]|окончательн).{0,50}(?:сумм|итог|вместе)',
                               f.title+' '+f.explanation,re.I)
                 and f.evidence and all(rule_subject(ref.quote)=='advance' for ref in f.evidence)
-                and any((schedule.contract.model_dump(),[ref.model_dump()]) in confirmed_pairs for ref in f.evidence)):
+                and (any((schedule.contract.model_dump(),[ref.model_dump()]) in confirmed_pairs for ref in f.evidence)
+                     or any(a.id=='advance' and a.contract==schedule.contract and a.evidence==f.evidence
+                            for a in draft.findings))):
             # An allowed advance and an incomplete payment schedule are separate checks.
             continue
         if f.id in authoritative_ids:
@@ -440,6 +461,17 @@ def reconcile_rules(result, kit, rules, draft):
                 required,actual=rule_subject(row.requirement),rule_subject(positive.contract.quote)
                 if not (required and actual and required!=actual):
                     row.status,row.evidence,row.explanation='соответствует',positive.contract,positive.explanation
+    # A model may explain both lots but cite the compliant one in the checklist.
+    # Only align a unique, single-rule issue. Never overwrite a local verdict.
+    local_ids={r.id for r in draft.rule_checks if r.status!='не проверено'}
+    for row in result.rule_checks:
+        if row.id in local_ids or row.status!='расхождение':
+            continue
+        issues=[f for f in result.findings if row.basis in f.evidence
+                and f.category in ('нарушение','на согласование')]
+        if len(issues)==1 and issues[0].evidence==[row.basis] and issues[0].contract!=row.evidence:
+            row.evidence=issues[0].contract
+            row.explanation=issues[0].explanation
     protect_scan_values(kit,result)
     matrix_findings(result)
     covered_clauses.update(f.contract.clause_id for f in draft.findings if f.category=='нужны данные')
@@ -713,11 +745,14 @@ def gap_packet(kit, task, result):
                  if f.contract.clause_id in chosen and not f.id.startswith('missing-')][:20]))
 
 
-def read_checks(output):
+def read_checks(output, *, single=False):
     calls=[x for x in output if x.get('name')=='check_clauses' and x.get('type')=='function_call']
     if len(calls)!=1:
         raise ValueError('Модель не вернула проверку пропущенных пунктов.')
-    checks=json.loads(calls[0]['arguments']).get('checks')
+    args=json.loads(calls[0]['arguments'])
+    if single and isinstance(args,dict) and 'checks' not in args and 'rule_id' in args:
+        return [args]
+    checks=args.get('checks') if isinstance(args,dict) else None
     if not isinstance(checks,list) or len(checks)>20:
         raise ValueError('Неверный формат повторной проверки.')
     return checks
@@ -913,9 +948,12 @@ def run_review(store,oauth,id):
             history.append({'role': 'user', 'content': json.dumps({'precomputed_results': map_references(precomputed,kit.model_ids)}, ensure_ascii=False)})
         instructions += (
             ' candidates и obligations — поисковые подсказки, проверь их по тексту. В crossrefs — связи между пунктами. '
+            'Более узкий круг получателей из числа разрешённых лиц допустим, если нет обязанности включить всех. '
             'Для отсылки к перечню прочитай оба пункта. В clause_id правила и замечания укажи пункт с самим перечнем, '
             'в объяснении назови конкретное исключение. Номера пунктов в объяснении опускай. '
             'У разных партий и этапов могут быть разные даты. Не выдумывай дату подписания. '
+            'Верни ровно одну строку на id правила, даже если партий несколько. Сверь каждую и укажи худшее условие. '
+            'При исключении из общего условия цитируй именно пункт с исключением. '
             'Порог с возможностью согласования — «на согласование». Сверяй отдельно аванс и совокупный лимит '
             'до передачи товара. Не прибавляй к авансу возвращаемое обеспечение без зачёта. '
             'Не порождай замечаний по допустимым отличиям и отсутствующим необязательным оговоркам формы.')
@@ -1120,7 +1158,8 @@ def run_review(store,oauth,id):
                         output=response.get('output',[])
                         if disputed:
                             revised=final.model_copy(deep=True)
-                            changes,reasons=apply_comparisons(kit,packet,read_checks(output),revised)
+                            checks=read_checks(output,single=len(packet['rules'])==1)
+                            changes,reasons=apply_comparisons(kit,packet,checks,revised)
                             if not validate_result(revised,kit.docs,kit.contract)['valid']:
                                 raise ValueError('Ссылки повторной сверки не подтверждены.')
                             remaining=[k for k in packet['rules'] if k not in changes]

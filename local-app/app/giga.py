@@ -114,8 +114,13 @@ class GigaChat:
                 'suggestion':{'type':'string'}}
         checks={'type':'array','items':{'type':'object','properties':fields,
                  'required':['clause_id','excerpt','explanation','status','rule_id']}}
+        params={'type':'object','properties':{'checks':checks},'required':['checks']}
+        if comparison and len(packet['rules'])==1:
+            # One decision per rule, not one response per candidate clause.
+            params=checks['items']
+            instructions+=' Верни единственный итог по правилу в полях инструмента. Не перечисляй варианты.'
         tool={'name':'check_clauses','description':'Сверить указанные пункты с требованиями',
-              'parameters':{'type':'object','properties':{'checks':checks},'required':['checks']}}
+              'parameters':params}
         return self.response(model,[{'role':'user','content':json.dumps(packet,ensure_ascii=False,separators=(',',':'))}],
                              [tool],instructions,budget)
 

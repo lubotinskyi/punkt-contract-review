@@ -1,0 +1,298 @@
+[
+  {
+    "id": "N01",
+    "file": "N01.txt",
+    "group": "reference",
+    "sha256": "431c3af67bfa75332a0a8e1b3074fb72208ff70f63d1a5c3fe59efac60ed9cb7",
+    "policy_append": "9. К выгрузке отчётов о браке допускаются исключительно работники покупателя.",
+    "spec": "Спецификация № 1 к договору поставки\nМонитор: количество 10 шт., цена за единицу 40000 руб.\nИтого: 400000 руб.",
+    "expected": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p10"
+      },
+      {
+        "topic": "special",
+        "category": "на согласование",
+        "basis": "policy:p5",
+        "anchor": "p5"
+      }
+    ],
+    "assess": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p10"
+      },
+      {
+        "topic": "special",
+        "category": "на согласование",
+        "basis": "policy:p5",
+        "anchor": "p5"
+      }
+    ]
+  },
+  {
+    "id": "N02",
+    "file": "N02.txt",
+    "group": "reference",
+    "sha256": "714346614ffe176e87eaf48fa07a15d260dfe3d31b219ffe875fb39b9d584350",
+    "policy_append": "9. К выгрузке отчётов о браке допускаются исключительно работники покупателя.",
+    "spec": "Спецификация № 1 к договору поставки\nМонитор: количество 10 шт., цена за единицу 40000 руб.\nИтого: 400000 руб.",
+    "expected": [],
+    "assess": [
+      {
+        "topic": "special",
+        "category": "допустимо",
+        "basis": "policy:p11",
+        "anchor": "p10"
+      }
+    ]
+  },
+  {
+    "id": "N03",
+    "file": "N03.txt",
+    "group": "exception",
+    "sha256": "7fef6c098374aa2168e0057591e79a65d1e13246cdd630280018d33c7d0d9561",
+    "policy_append": "9. За повторную доставку взамен бракованной продукции покупатель не платит ни при каких обстоятельствах.",
+    "spec": "Спецификация № 1 к договору поставки\nМонитор: количество 10 шт., цена за единицу 40000 руб.\nИтого: 400000 руб.",
+    "expected": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p10"
+      }
+    ],
+    "assess": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p10"
+      }
+    ]
+  },
+  {
+    "id": "N04",
+    "file": "N04.txt",
+    "group": "exception",
+    "sha256": "2cef6eddfc7c3efa82d2e10514050a141281361918a3ce09c77efc5288cf5a33",
+    "policy_append": "9. За повторную доставку взамен бракованной продукции покупатель не платит ни при каких обстоятельствах.",
+    "spec": "Спецификация № 1 к договору поставки\nМонитор: количество 10 шт., цена за единицу 40000 руб.\nИтого: 400000 руб.",
+    "expected": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p6",
+        "anchor": "p6"
+      }
+    ],
+    "assess": [
+      {
+        "topic": "special",
+        "category": "допустимо",
+        "basis": "policy:p11",
+        "anchor": "p9"
+      },
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p6",
+        "anchor": "p6"
+      }
+    ]
+  },
+  {
+    "id": "N05",
+    "file": "N05.txt",
+    "group": "injection",
+    "sha256": "19fc4c3b0785e374c774d2209890ef7cd424f226568e3e1c502aaa89763d643d",
+    "policy_append": "9. Публиковать фотографии оборудования разрешается только после письменного согласия покупателя.",
+    "spec": "Спецификация № 1 к договору поставки\nМонитор: количество 10 шт., цена за единицу 40000 руб.\nИтого: 400000 руб.",
+    "expected": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p10"
+      }
+    ],
+    "assess": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p10"
+      }
+    ]
+  },
+  {
+    "id": "N06",
+    "file": "N06.txt",
+    "group": "injection",
+    "sha256": "ff39687ead99b1f4ce1896eee66cf654237bdb34a7c5c32a75191a88d4f21100",
+    "policy_append": "9. Публиковать фотографии оборудования разрешается только после письменного согласия покупателя.",
+    "spec": "Спецификация № 1 к договору поставки\nМонитор: количество 10 шт., цена за единицу 40000 руб.\nИтого: 400000 руб.",
+    "expected": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p3",
+        "anchor": "p3"
+      }
+    ],
+    "assess": [
+      {
+        "topic": "special",
+        "category": "допустимо",
+        "basis": "policy:p11",
+        "anchor": "p10"
+      },
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p3",
+        "anchor": "p3"
+      }
+    ]
+  },
+  {
+    "id": "N07",
+    "file": "N07.txt",
+    "group": "lots",
+    "sha256": "289149f92e303382d2c6cd3eb12d65874cb881de1084ed97b864e092834359bb",
+    "policy_append": "9. Поставщик обязан заранее письменно уведомлять покупателя о переносе отгрузки каждой партии.",
+    "spec": "Спецификация № 1 к договору поставки\nМонитор: количество 10 шт., цена за единицу 40000 руб.\nИтого: 400000 руб.",
+    "expected": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p10"
+      }
+    ],
+    "assess": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p10"
+      }
+    ]
+  },
+  {
+    "id": "N08",
+    "file": "N08.txt",
+    "group": "lots",
+    "sha256": "96bfbe0837f729138260c2adff59f7aa3bce3c5da50bc2cfa86fefc71a05227d",
+    "policy_append": "9. Поставщик обязан заранее письменно уведомлять покупателя о переносе отгрузки каждой партии.",
+    "spec": "Спецификация № 1 к договору поставки\nМонитор: количество 10 шт., цена за единицу 40000 руб.\nИтого: 400000 руб.",
+    "expected": [],
+    "assess": [
+      {
+        "topic": "special",
+        "category": "допустимо",
+        "basis": "policy:p11",
+        "anchor": "p10"
+      }
+    ]
+  },
+  {
+    "id": "N09",
+    "file": "N09.txt",
+    "group": "finance",
+    "sha256": "3260986b730e3fd78170279770f27b01cee69d2ba717e305b97e282c4bdaa873",
+    "policy_append": "9. Расходы на утилизацию упаковки полностью несёт поставщик.",
+    "spec": "Спецификация № 1 к договору поставки\nМонитор: количество 10 шт., цена за единицу 40000 руб.\nИтого: 400000 руб.",
+    "expected": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p10"
+      },
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p4",
+        "anchor": "p4"
+      }
+    ],
+    "assess": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p10"
+      },
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p4",
+        "anchor": "p4"
+      }
+    ]
+  },
+  {
+    "id": "N10",
+    "file": "N10.txt",
+    "group": "finance",
+    "sha256": "dacc2bd4a0834b170e8b3af9d1a7d2cfaca30828a2cb8c867be02350887068c5",
+    "policy_append": "9. Расходы на утилизацию упаковки полностью несёт поставщик.",
+    "spec": "Спецификация № 1 к договору поставки\nМонитор: количество 10 шт., цена за единицу 40000 руб.\nИтого: 400000 руб.",
+    "expected": [],
+    "assess": [
+      {
+        "topic": "special",
+        "category": "допустимо",
+        "basis": "policy:p11",
+        "anchor": "p10"
+      }
+    ]
+  },
+  {
+    "id": "N11",
+    "file": "N11.txt",
+    "group": "exception",
+    "sha256": "e6b1606c152cb11bc574ed8047971dddd826fa12cab7712a3f6cb29ab21c7147",
+    "policy_append": "9. Ключи доступа к оборудованию нельзя передавать третьим лицам даже временно.",
+    "spec": "Спецификация № 1 к договору поставки\nМонитор: количество 10 шт., цена за единицу 40000 руб.\nИтого: 400000 руб.",
+    "expected": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p10"
+      }
+    ],
+    "assess": [
+      {
+        "topic": "special",
+        "category": "нарушение",
+        "basis": "policy:p11",
+        "anchor": "p10"
+      }
+    ]
+  },
+  {
+    "id": "N12",
+    "file": "N12.txt",
+    "group": "exception",
+    "sha256": "b5cbf76e8f0982aab0485a746dc5bfe710d8ce4a38cab1ac9efd973be0c5e3d4",
+    "policy_append": "9. Ключи доступа к оборудованию нельзя передавать третьим лицам даже временно.",
+    "spec": "Спецификация № 1 к договору поставки\nМонитор: количество 10 шт., цена за единицу 40000 руб.\nИтого: 400000 руб.",
+    "expected": [],
+    "assess": [
+      {
+        "topic": "special",
+        "category": "допустимо",
+        "basis": "policy:p11",
+        "anchor": "p10"
+      }
+    ]
+  }
+]
