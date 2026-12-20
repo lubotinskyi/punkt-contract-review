@@ -952,3 +952,29 @@ def test_suspicious_scan_value_is_held_for_lawyer_even_if_model_reports_complian
     assert '200/0' in relevant[0]['contract']['quote']
     saved['manual_checks']={'p5':'Сверено с бумажным оригиналом.'}
     assert 'p5' not in coverage_summary(saved)['pending']
+
+
+@pytest.mark.parametrize('variant',['valid','ambiguous','other_status'])
+def test_positive_card_with_a_single_citation_can_resolve_an_omitted_rule(tmp_path,variant):
+    store,t,kit=create(tmp_path,BASE+'\n8. Нарушение пломбы покупатель фиксирует актом.',
+                       'gigachat','9. При повреждении пломбы покупатель составляет акт.')
+    class Client:
+        def response(self,*args):
+            notes=[dict(document_id='policy',clause_id='p11')]
+            if variant=='ambiguous':
+                notes.append(dict(document_id='policy',clause_id='p4'))
+            rows=[] if variant!='other_status' else [
+                dict(id='p11',clause_id='p9',status='недостаточно данных',explanation='Нужно проверить форму акта.')]
+            return reply('finish_review',{'result':dict(summary='Итог',limitations=[],reviewed_clause_ids=[],
+                rule_checks=rows,additional_findings=[dict(id='obligation',title='Акт о повреждении пломбы',
+                    category='допустимо',contract=dict(clause_id='p9'),evidence=notes,
+                    explanation='Сторона оформляет именно требуемый акт.')])})
+    run_review(store,Client(),t['id'])
+    saved=store.task(t['id'])
+    assert saved['status']=='completed',saved['error']
+    rule=saved['result']['rule_checks'][-1]
+    if variant=='valid':
+        assert rule['status']=='соответствует' and rule['evidence']['clause_id']=='p9'
+        assert not any(f['id']=='missing-p11' for f in saved['result']['findings'])
+    else:
+        assert rule['status']!='соответствует'

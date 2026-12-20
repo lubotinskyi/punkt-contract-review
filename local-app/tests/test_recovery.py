@@ -275,3 +275,25 @@ def test_invalid_policy_reference_retries_only_the_related_clause(tmp_path):
     logs=[l for l in store.logs(t['id']) if l['tool']=='repair_sources']
     assert logs[0]['arguments']['clauses']==['p9']
     assert '586-91' not in str(logs)
+
+
+def test_live_log_records_request_before_answer_and_explains_restart(tmp_path):
+    from app.storage import Store
+    store,t,_=create(tmp_path,BASE,'gigachat')
+    class Client:
+        def response(self,*args):
+            event=store.logs(t['id'])[-1]
+            assert event['tool']=='llm_start' and event['arguments']['step']==1
+            assert 'GigaChat' in event['result']['stage']
+            assert 'Поставщик' not in str(event)
+            raise ValueError('GigaChat: ошибка соединения (ReadTimeout)')
+    run_review(store,Client(),t['id'])
+    assert 'ReadTimeout' in store.task(t['id'])['error']
+    assert [l['tool'] for l in store.logs(t['id'])][-4:]==['llm_start','llm_error','error','escalation']
+    copy=store.task(t['id'])
+    copy.update(status='running',stage='Повторная сверка')
+    store.update(copy)
+    recovered=Store(tmp_path)
+    assert recovered.task(t['id'])['diagnostic']['stage']=='Повторная сверка'
+    assert recovered.logs(t['id'])[-1]['tool']=='restart'
+    assert recovered.logs(t['id'])[-1]['result']['action']

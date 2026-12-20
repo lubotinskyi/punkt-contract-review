@@ -332,3 +332,6 @@ body,button,.button,input,select,textarea,.folio-brand,.folio-nav nav,.folio-bot
 #review .clause-audit button{display:block;text-align:left;overflow-wrap:anywhere;white-space:normal}
 #review .clause-audit label{display:block;margin-top:10px;font-size:inherit}
 #review .clause-audit textarea{width:100%;margin-top:5px;font:inherit;min-height:72px}
+
+#log-stage:not([hidden]){position:sticky;top:0;z-index:1;background:#e4efe5;color:#164432;border-left:3px solid #226d4c;padding:12px 16px;margin:12px 0;font-weight:600;overflow-wrap:anywhere}
+.review-log p{overflow-wrap:anywhere;margin:8px 0}

@@ -27,7 +27,13 @@ def protocol_data(task):
         if finding['decision']!='accepted':
             continue
         quote = finding['contract']['quote']
-        rows.append(dict(title=finding['title'], section=paragraph(quote), original=quote,
+        quotes=[quote]
+        if task.get('protocol_format')==2:
+            for ref in finding['evidence']:
+                if ref['document_id']==task['request']['contract_id'] and ref['quote'] not in quotes:
+                    quotes.append(ref['quote'])
+        section=' и '.join(dict.fromkeys(paragraph(q) for q in quotes))
+        rows.append(dict(title=finding['title'], section=section, original='\n'.join(quotes),
                          proposed=finding['suggestion'].strip() or 'Требуется согласовать редакцию.'))
     return dict(**template, revision=task['revision'], rows=rows)
 

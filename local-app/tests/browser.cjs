@@ -81,6 +81,28 @@ const path=require('path');
  // Exercise a saved task with another matrix size, then restore the actual response.
  await page.keyboard.press('Escape');
  const taskUrl=base+(await page.locator('#docx').getAttribute('href')).split('/export/docx')[0];
+ let failLive=false;
+ await page.route(taskUrl,async route=>{
+  const response=await route.fetch(),task=await response.json();
+  task.request.mode='gigachat';task.request.model='GigaChat-3-Ultra';
+  task.status=failLive?'interrupted':'running';task.stage='Ожидание ответа GigaChat';
+  if(failLive)task.error='HTTP 429';
+  await route.fulfill({response,json:task});
+ });
+ const liveEvents=[{at:'2026-12-19T13:00:00Z',tool:'check_numbers',result:[]},
+  {at:'2026-12-19T13:00:01Z',tool:'llm_start',arguments:{step:1,model:'GigaChat-3-Ultra'},result:{stage:'Ожидание ответа GigaChat'}}];
+ await page.route(taskUrl+'/logs',route=>route.fulfill({json:liveEvents}));
+ await page.click('#header-history');
+ await page.locator('#tasklist').getByRole('button',{name:'Открыть'}).first().click();
+ await page.locator('#log-stage').filter({hasText:'Сверка чисел'}).waitFor();
+ const started=page.locator('#logs .review-log').filter({hasText:'llm_start'});
+ await started.locator('summary').first().click();
+ liveEvents.push({at:'2026-12-19T13:00:03Z',tool:'llm_error',result:{message:'HTTP 429'}});
+ failLive=true;
+ await page.locator('#log-stage').filter({hasText:'HTTP 429'}).waitFor();
+ assert.equal(await started.getAttribute('open'),'');
+ assert.equal(await page.locator('#logs .log-notice[open]').count(),1);
+ await page.unroute(taskUrl);await page.unroute(taskUrl+'/logs');
  await page.route(taskUrl,async route=>{
   const response=await route.fetch();
   const task=await response.json();

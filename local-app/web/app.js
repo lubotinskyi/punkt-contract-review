@@ -189,6 +189,7 @@ $('history-search').oninput=renderHistory;
 $('history-filter').onchange=renderHistory;
 $('refresh').onclick=handle(loadTasks);
 let loadSequence=0;
+let autoLog=false;
 async function openTask(id,force=false){
  if(dirty&&!force&&!confirm('Отменить несохранённые правки?'))return;
  clearTimeout(poll);
@@ -202,12 +203,20 @@ async function openTask(id,force=false){
  }));
  if(sequence!==loadSequence)return;
  if(current?.id!==id){
+  autoLog=false;
   showReviewTab('findings');
   for(const key of ['decision-filter','category-filter','clause-filter','rule-filter'])$(key).value='all';
   $('review-notice').hidden=true;$('protocol-template').open=false;$('version-check').open=true;$('coverage').open=false;
   $('contracttext').scrollTop=0;
   $('logs').replaceChildren();$('count-logs').textContent='…';
   $('supplier-status').textContent='ИНН · ожидает проверки';
+ }
+ const active=['queued','running'].includes(next.status);
+ if(active&&next.request.mode==='gigachat'&&(current?.id!==id||!['queued','running'].includes(current.status))){
+  showReviewTab('logs');autoLog=true;
+ }else if(!active&&autoLog){
+  if(next.status==='completed'&&!$('logs').querySelector('details[open]'))showReviewTab('findings');
+  autoLog=false;
  }
  current=next;taskDocs=docs;dirty=false;
  matrixDrafts=addMatrixDrafts();
@@ -225,12 +234,13 @@ function schedulePoll(id){
     schedulePoll(id);
    }
   }
- },2500);
+ },1200);
 }
 const tones={'нарушение':'red','расхождение':'red','на согласование':'amber','нужны данные':'blue',
  'не проверено':'blue','недостаточно данных':'blue','соответствует':'green','допустимо':'green'};
 const reviewTabs=['findings','rules','logs'];
 function showReviewTab(key){
+ autoLog=false;
  for(const tab of reviewTabs){
   const active=tab===key;
   $('tab-'+tab).setAttribute('aria-selected',String(active));
@@ -572,25 +582,46 @@ $('cancel').onclick=handle(async()=>{
 });
 $('resume').onclick=handle(async()=>{await post('/api/tasks/'+current.id+'/resume');await openTask(current.id,true);});
 async function loadLogs(){
- const id=current.id;
+ const id=current.id,seq=loadSequence;
+ const stage=$('log-stage'),active=['queued','running'].includes(current.status);
+ stage.hidden=!active&&!current.error;
+ stage.textContent=active?(current.cancel_requested?'Запрошена остановка':(current.stage||'В очереди')+' · ответов модели '+current.steps):'';
  let logs;
  try{logs=await api('/api/tasks/'+id+'/logs');}
- catch{if(current?.id===id){$('logs').replaceChildren(el('p','Журнал шагов недоступен'));$('count-logs').textContent='—';$('supplier-status').textContent='ИНН · статус недоступен';}return;}
- if(current?.id!==id)return;
+ catch{if(current?.id===id&&seq===loadSequence){
+  stage.hidden=false;stage.textContent='Не удалось обновить журнал. '+(active?'Повторяем запрос…':'Откройте проверку заново.');
+ }return;}
+ if(current?.id!==id||seq!==loadSequence)return;
  $('count-logs').textContent=logs.length;
- $('logs').replaceChildren();
+ const list=$('logs');
+ const existing=list.querySelectorAll('.review-log');
+ if(!existing.length||existing.length>logs.length||existing[existing.length-1]?.dataset.at!==logs[0]?.at)list.replaceChildren();
  if(!logs.length)$('logs').append(el('p','Шаги пока не записаны.'));
  const supplier=logs.findLast(step=>step.tool==='lookup_supplier'&&step.result?.status)?.result;
  const supplierLabels={mismatch:'расхождение в реквизитах',found:'найден в справочнике',missing:'запись не найдена',invalid:'не прошёл проверку',unresolved:'требуется уточнение'};
  $('supplier-status').textContent='ИНН '+(supplier?.inn||'')+' · '+(supplierLabels[supplier?.status]||'нет результата проверки');
- for(const step of logs){
+ for(const [index,step] of logs.entries()){
   const card=el('details',undefined,'review-log');
   const header=el('summary');
   header.append(el('code',step.tool),el('span',(step.elapsed_ms??0)+' мс · '+(step.tokens??0)+' токенов'));
-  const names={repair_sources:'Исправление ссылок',compare_rules:'Повторная сверка выводов',retry_wait:'Пауза по запросу GigaChat',check_clauses:'Повторная сверка пунктов',review_coverage:'Полнота проверки',lawyer_save:'Правки юриста',human_approval:'Подтверждение юриста',test_delivery:'Запись в тестовый ящик',verified_sources:'Проверенные основания',search_template:'Поиск по форме',search_contract:'Поиск по договору',search_policy:'Поиск по положениям',search_specification:'Поиск по спецификации',check_numbers:'Сверка чисел',lookup_supplier:'Реквизиты поставщика',audit_conditions:'Проверка условий',retrieve_sources:'Подбор оснований',read_clause:'Чтение пункта',llm:'Ответ модели',finish_review:'Проверка вывода',validation_stop:'Проверка ссылок остановлена',llm_error:'Ошибка GigaChat',error:'Причина остановки',cancelled:'Остановлено',resume:'Возобновление',escalation:'Передано юристу',validate_findings:'Проверка цитат'};
-  header.prepend(el('strong',names[step.tool]||'Вызов инструмента'));
-  card.append(header);
-  if(['error','llm_error','validation_stop','cancelled'].includes(step.tool)||step.result?.valid===false){
+  const names={llm_start:'Запрос к модели',restart:'Перезапуск сервера',cancel_requested:'Запрошена остановка',repair_sources:'Исправление ссылок',compare_rules:'Повторная сверка выводов',retry_wait:'Пауза по запросу GigaChat',check_clauses:'Повторная сверка пунктов',review_coverage:'Полнота проверки',lawyer_save:'Правки юриста',human_approval:'Подтверждение юриста',test_delivery:'Запись в тестовый ящик',verified_sources:'Проверенные основания',search_template:'Поиск по форме',search_contract:'Поиск по договору',search_policy:'Поиск по положениям',search_specification:'Поиск по спецификации',check_numbers:'Сверка чисел',lookup_supplier:'Реквизиты поставщика',audit_conditions:'Проверка условий',retrieve_sources:'Подбор оснований',read_clause:'Чтение пункта',llm:'Ответ модели',finish_review:'Проверка вывода',validation_stop:'Проверка ссылок остановлена',llm_error:'Ошибка GigaChat',error:'Причина остановки',cancelled:'Остановлено',resume:'Возобновление',escalation:'Передано юристу',validate_findings:'Проверка цитат'};
+  if(index===logs.length-1){
+   const last=logs.findLast(l=>!['llm_start','error','restart','escalation','llm_error','cancelled','validation_stop'].includes(l.tool)&&!l.result?.error&&l.result?.valid!==false);
+   const previous=last?'Последний успешный шаг — '+(names[last.tool]||last.tool)+'.':'Успешных шагов пока нет.';
+   if(current.error)stage.textContent=(current.diagnostic?.stage||'Остановка')+'. '+previous+' '+current.error;
+   else if(active)stage.textContent+=' · '+previous;
+  }
+  if(index<list.children.length)continue;
+  card.dataset.at=step.at;
+  const number=step.arguments?.step?' · шаг '+step.arguments.step:'';
+  header.prepend(el('strong',(names[step.tool]||'Вызов инструмента')+number));
+  if(step.tool==='llm_start'){
+   header.lastChild.textContent=new Date(step.at).toLocaleTimeString('ru-RU');
+   card.append(el('p',step.result.stage+' · '+step.arguments.model));
+  }
+  if(step.result?.tools?.length)card.append(el('p','Модель выбрала '+step.result.tools.join(', ')));
+  card.prepend(header);
+  if(['error','restart','llm_error','validation_stop','cancelled'].includes(step.tool)||step.result?.valid===false||step.result?.error){
    card.classList.add('log-notice');
    card.open=true;
    const details=step.result||{};
@@ -601,7 +632,7 @@ async function loadLogs(){
   const raw=el('details',undefined,'log-data');
   raw.append(el('summary','Аргументы и результат'),el('pre',JSON.stringify({arguments:step.arguments,result:step.result},null,2)));
   card.append(el('small',new Date(step.at).toLocaleString('ru-RU')),raw);
-  $('logs').append(card);
+  list.prepend(card);
  }
 }
 window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue='';}});

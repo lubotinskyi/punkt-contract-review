@@ -193,3 +193,35 @@ def test_manual_check_is_internal_versioned_and_bound_to_clause(workspace):
     task=store.task(t['id'])
     task['manual_checks']['p2']='Замена'
     assert not store.approved(task)
+
+
+def test_two_conflicting_dates_reach_preview_word_and_outbox_together(workspace):
+    from pathlib import Path
+    from app.exports import protocol_data
+    api,store,body=workspace
+    path=Path(__file__).parent.parent/'defense'/'two-dates.txt'
+    file=store.put_document(parse_document(path.name,path.read_bytes(),'contract'))
+    task,t=submit(api,dict(body,contract_id=file['id']))
+    findings=t['result']['findings']
+    assert len(findings)==1 and findings[0]['id'].startswith('delivery-conflict-')
+    findings[0].update(decision='accepted',suggestion='Согласовать передачу партии до 15 декабря 2026 года.')
+    saved=api.post(task+'/decisions',json=dict(revision=t['revision'],findings=findings,
+        lawyer_note='Служебное примечание по срокам')).json()
+    rev=saved['revision']
+    preview=api.get(task+f'/preview?revision={rev}').json()
+    [line]=preview['rows']
+    assert line['section']=='§ 2 и § 8'
+    assert '15 декабря' in line['original'] and '21.12' in line['original']
+    assert api.post(task+'/approve',json={'revision':rev}).status_code==200
+    word=as_text(api.get(task+'/export/docx').content)
+    assert '§ 2 и § 8' in word and '15 декабря' in word and '21.12' in word
+    for _ in range(2):
+        assert api.post(task+'/send-test',json={'revision':rev}).status_code==200
+    with store.connect() as conn:
+        [record]=conn.execute('SELECT payload FROM outbox').fetchall()
+    assert json.loads(record[0])['protocol']['rows']==[line]
+    assert 'Служебное примечание' not in word+record[0]
+    old=store.task(t['id'])
+    old.pop('protocol_format',None)
+    assert '21.12' not in protocol_data(old)['rows'][0]['original']
+    assert not store.approved(old)

@@ -426,6 +426,14 @@ def reconcile_rules(result, kit, rules, draft):
         issue=next((f for f in result.findings if row.basis in f.evidence and f.category in ('нарушение','на согласование')),None)
         if issue:
             row.status,row.evidence,row.explanation='расхождение',issue.contract,issue.explanation
+        elif row.status=='не проверено' and row.id not in supplied:
+            # One explicit positive verdict is enough only for its exact rule.
+            linked=[f for f in result.findings if row.basis in f.evidence]
+            if len(linked)==1 and linked[0].category=='допустимо' and len(linked[0].evidence)==1:
+                positive=linked[0]
+                required,actual=rule_subject(row.requirement),rule_subject(positive.contract.quote)
+                if not (required and actual and required!=actual):
+                    row.status,row.evidence,row.explanation='соответствует',positive.contract,positive.explanation
     protect_scan_values(kit,result)
     matrix_findings(result)
     covered_clauses.update(f.contract.clause_id for f in draft.findings if f.category=='нужны данные')
@@ -773,6 +781,8 @@ def run_review(store,oauth,id):
         return store.checkpoint(t,stage,elapsed_before+time.monotonic()-started)
     cancelled=object()
     def model_call(request,*args):
+        store.log(id,'llm_start',{'model':t['request']['model'],'step':t['steps']+1},
+                  {'stage':stage,'remaining_tokens':t['request']['max_tokens']-t['tokens']})
         try:
             return request(*args)
         except RateLimitError as busy:
@@ -938,6 +948,7 @@ def run_review(store,oauth,id):
             output=response.get('output',[]);t['tokens']+=used;t['steps']+=1
             store.log(id,'llm',{'model':t['request']['model'],'step':t['steps']},
                       {'output_types':[x.get('type') or x.get('role') for x in output],'usage':usage,
+                       'tools':[x.get('name') for x in output if x.get('name') in {tool['name'] for tool in offered}],
                        'finish_reason':response.get('finish_reason'),'json_recovered':response.get('json_recovered',False)},
                       time.monotonic()-tick,used)
             if t['tokens'] > t['request']['max_tokens']:

@@ -35,6 +35,10 @@ class Store:
                     t.pop('cancel_requested',None)
                     t['status']='interrupted'
                     t['error']='Приложение перезапущено. Проверку можно продолжить.'
+                    stage=t.get('stage') or 'Ожидание запуска'
+                    t['diagnostic']=diagnosis(t,stage,t['error'],t.get('elapsed_ms',0)/1000)
+                    event=dict(at=now(),tool='restart',arguments={},result=t['diagnostic'],elapsed_ms=0,tokens=0)
+                    c.execute('INSERT INTO logs(task_id,payload) VALUES(?,?)',(t['id'],json.dumps(event,ensure_ascii=False)))
                     c.execute('UPDATE tasks SET payload=? WHERE id=?',(json.dumps(t,ensure_ascii=False),t['id']))
 
     @contextmanager
@@ -77,7 +81,7 @@ class Store:
 
     def create(self,request,baseline=None):
         t={'id':uuid.uuid4().hex, 'created':now(),'request':request,'status':'queued','revision':0,
-           'result':None,'approval':None,'history':[], 'steps':0,'tokens':0,'error':None,'lawyer_note':''}
+           'result':None,'approval':None,'protocol_format':2,'history':[], 'steps':0,'tokens':0,'error':None,'lawyer_note':''}
         if baseline:
             t['baseline']=baseline
             t['corrections']={item['id']:'pending' for item in baseline['items']}
@@ -151,7 +155,7 @@ class Store:
     @staticmethod
     def fingerprint(t):
         payload={'result':t['result'],'note':t['lawyer_note'],'request':t['request'],'revision':t['revision']}
-        for key in ('protocol','baseline','corrections','manual_checks','gap_notes'):
+        for key in ('protocol','baseline','corrections','manual_checks','gap_notes','protocol_format'):
             if key in t:
                 payload[key]=t[key]
         return digest(payload)
