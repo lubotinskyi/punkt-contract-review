@@ -115,7 +115,7 @@ const path=require('path');
  await page.locator('#tasklist').getByRole('button',{name:'Открыть'}).first().click();
  await page.waitForFunction(()=>document.querySelector('#count-rules').textContent==='1');
  await page.click('#tab-rules');
- assert.equal(await page.locator('#rule-checks tbody tr').count(),1);
+ assert.equal(await page.locator('#rule-checks li[data-status]').count(),1);
  assert.match(await page.locator('#review-kpis').innerText(),/1\/1/);
  await page.unroute(taskUrl);
  await page.route(taskUrl,async route=>{
@@ -144,16 +144,30 @@ const path=require('path');
  for(const [name,width,height] of [['desktop',1440,1000],['mobile',390,844]]){
   await page.setViewportSize({width,height});
   await page.locator('#review').evaluate(report=>report.scrollIntoView({behavior:'instant'}));
-  if(process.env.PUNKT_SCREENSHOTS)await page.screenshot({path:path.join(process.env.PUNKT_SCREENSHOTS,'review-'+name+'.png')});
+  if(process.env.PUNKT_SCREENSHOTS){
+   await page.screenshot({path:path.join(process.env.PUNKT_SCREENSHOTS,'review-'+name+'.png')});
+   await page.click('#tab-rules');
+   await page.locator('.review-tabs').evaluate(t=>t.scrollIntoView({behavior:'instant'}));
+   await page.screenshot({path:path.join(process.env.PUNKT_SCREENSHOTS,'checklist-'+name+'.png')});
+   await page.click('#tab-findings');
+  }
   if(await page.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth+2))throw new Error(name+' overflow');
  }
  await page.setViewportSize({width:390,height:844});
  const noOverflow=async()=>assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+2),false);
  await page.click('#tab-rules');
- await page.selectOption('#rule-filter','расхождение');
- assert.equal(await page.locator('#rule-checks tbody tr:visible').count(),5);
+ assert.match(await page.locator('#tab-rules').innerText(),/Чек-лист проверки/);
+ assert.equal(await page.locator('#rule-checks li').first().getAttribute('data-status'),'расхождение');
+ assert.equal(await page.locator('#rule-count').innerText(),'Показано 9 из 9');
+ await page.locator('#rule-checks summary').first().click();
+ assert.ok(await page.locator('#rule-checks blockquote:visible').first().innerText());
  await noOverflow();
- await page.locator('#rule-checks tbody tr:visible .source-link').first().click();
+ await page.selectOption('#rule-filter','open');
+ await page.locator('#no-rules').waitFor();
+ await page.selectOption('#rule-filter','расхождение');
+ assert.equal(await page.locator('#rule-checks li[data-status]:visible').count(),5);
+ await noOverflow();
+ await page.locator('#rule-checks li[data-status]:visible .source-link').first().click();
  await page.locator('.source-view .selected').waitFor();
  await page.keyboard.press('Escape');
  await page.click('#tab-findings');
@@ -166,7 +180,7 @@ const path=require('path');
  assert.equal(await page.locator('#category-filter').inputValue(),'all');
  assert.equal(await page.locator('#decision-filter').inputValue(),'all');
  await page.locator('#review-kpis [data-tone=green]').click();
- assert.equal(await page.locator('#rule-checks tbody tr:visible').count(),4);
+ assert.equal(await page.locator('#rule-checks li[data-status]:visible').count(),4);
  await page.click('#tab-findings');
  await page.selectOption('#clause-filter','issues');
  assert.equal(await page.locator('#contracttext .clause:visible').count(),5);

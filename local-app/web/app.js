@@ -250,7 +250,7 @@ function showReviewTab(key){
 }
 for(const key of reviewTabs){
  const tab=$('tab-'+key);
- tab.setAttribute('aria-label',tab.querySelector('.wide-tab').textContent);
+ tab.setAttribute('aria-label',tab.querySelector('span').textContent);
  tab.onclick=()=>showReviewTab(key);
  tab.onkeydown=e=>{
   const index=reviewTabs.indexOf(key);
@@ -285,9 +285,9 @@ function renderReviewOverview(findings){
   };
   return chip;
  });
- const coverage=el('button',compliant.length+'/'+rules.length+' · Правила соблюдены','review-chip');
+ const coverage=el('button',compliant.length+'/'+rules.length+' · Требования выполнены','review-chip');
  coverage.onclick=()=>{showReviewTab('rules');$('rule-filter').value='соответствует';filterRules();$('rule-filter').focus();};
- coverage.title='Открыть выполненные правила';
+ coverage.title='Показать выполненные требования';
  coverage.dataset.tone='green';
  $('review-kpis').replaceChildren(...kpis,coverage);
  const selected=$('contracttext').querySelector('.selected')?.id;
@@ -319,31 +319,34 @@ function renderReviewOverview(findings){
  filterClauses();
 }
 function renderRules(rules){
- const table=el('table');
- const header=table.createTHead().insertRow();
- for(const title of ['Статус','Требование Положения','Пункт договора','Вывод проверки']){
-  const th=el('th',title);th.scope='col';header.append(th);
- }
- const body=table.createTBody();
- for(const rule of rules){
-  const row=body.insertRow();
+ const list=$('rule-checks');
+ list.replaceChildren();
+ $('check-intro').hidden=!rules.length;
+ const priority=status=>status==='расхождение'?0:status==='соответствует'?2:1;
+ for(const rule of [...rules].sort((a,b)=>priority(a.status)-priority(b.status))){
+  const row=el('li');
+  row.dataset.status=rule.status;
   const badge=el('span',rule.status,'review-chip');badge.dataset.tone=tones[rule.status];
-  row.insertCell().append(badge);
-  const requirement=row.insertCell();
-  requirement.append(el('span',rule.requirement));
+  const links=el('div',undefined,'rule-links');
+  links.append(badge);
   const doc=taskDocs[rule.basis?.document_id];
   if(doc){
    const ref=el('button',doc.name+' · '+refName(rule.basis),'source-link');
-   ref.onclick=()=>showSource(doc,rule.basis,ref);requirement.append(ref);
+   ref.onclick=()=>showSource(doc,rule.basis,ref);links.append(ref);
   }
-  const source=row.insertCell();
-  if(rule.evidence){const link=el('button',refName(rule.evidence)+' ↗','source-link');link.onclick=()=>highlight(rule.evidence.clause_id);source.append(link);}
-  else source.textContent='—';
-  row.insertCell().textContent=rule.explanation||'—';
-  row.dataset.status=rule.status;
-  [...row.cells].forEach((td,i)=>{td.dataset.label=header.cells[i].textContent;});
+  if(rule.evidence){
+   const link=el('button','Договор · '+refName(rule.evidence)+' ↗','source-link');
+   link.onclick=()=>highlight(rule.evidence.clause_id);links.append(link);
+  }
+  row.append(links,el('strong',rule.requirement));
+  if(rule.explanation)row.append(el('p',rule.explanation));
+  if(rule.evidence?.quote){
+   const details=el('details');
+   details.append(el('summary','Цитата из договора'),el('blockquote',rule.evidence.quote));
+   row.append(details);
+  }
+  list.append(row);
  }
- $('rule-checks').replaceChildren(rules.length?table:el('p','В этой проверке нет матрицы правил.'));
  filterRules();
 }
 function showSource(documentInfo,ref,trigger){
@@ -388,8 +391,8 @@ function addMatrixDrafts(){
   result.findings.push({
    id,title:('Расхождение по правилу · '+rule.requirement.replace(/^\s*\d+(?:\.\d+)*[.)]\s*/, '')).slice(0,240),
    category:corrected?'нужны данные':'нарушение',
-   explanation:corrected?'В матрице указан неверный пункт договора. Сверьте найденный пункт с положением перед включением в протокол.':
-    ('По матрице выявлено расхождение. '+(rule.explanation||'Сверьте условия в приведённых цитатах.')).slice(0,4000),
+   explanation:corrected?'В чек-листе указан неверный пункт договора. Сверьте найденный пункт с положением перед включением в протокол.':
+    ('Выявлено расхождение. '+(rule.explanation||'Сверьте условия в приведённых цитатах.')).slice(0,4000),
    contract:{document_id:contract.id,clause_id:clause.id,quote:clause.text.slice(0,4000)},
    evidence:[basis],suggestion:'',decision:'pending'
   });
@@ -558,7 +561,7 @@ $('save').onclick=handle(async()=>{
  notify('Правки сохранены. Проверьте протокол перед утверждением.');
 });
 $('approve').onclick=handle(async()=>{
- if(dirty||matrixDrafts)throw new Error('Сначала сохраните правки и замечания из матрицы');
+ if(dirty||matrixDrafts)throw new Error('Сначала сохраните правки и замечания из чек-листа');
  const count=current.result.findings.filter(f=>f.decision==='accepted').length;
  const warning=$('coverage-gap').hidden?'':'Требуют сверки пунктов — '+pendingChecks().length+', правил без вывода — '+current.coverage_summary.open_rules.length+'.\n';
  if(!confirm(warning+'Утвердить версию '+current.revision+'? В протоколе будет замечаний — '+count+'. Подтвердите, что вы ознакомились с ограничениями проверки.'))return;
@@ -667,9 +670,9 @@ function updateDecisionBar() {
  const alertId = 'matrix-discrepancies';
  $(alertId)?.remove();
  if(mismatches.length){
-  const alert = el('p', 'Расхождений в матрице правил: ' + mismatches.length + '. ', 'matrix-discrepancies');
+  const alert = el('p', 'Расхождений в чек-листе: ' + mismatches.length + '. ', 'matrix-discrepancies');
   alert.id = alertId;
-  const link = el('button', 'Открыть матрицу правил ↗', 'source-link');
+  const link = el('button', 'Открыть чек-лист проверки ↗', 'source-link');
   link.type = 'button';
   link.onclick = () => {
    $('rule-filter').value='расхождение';filterRules();
@@ -707,14 +710,15 @@ $('manual').onclick = handle(async () => {
 
 function filterRules(){
  const filter=$('rule-filter').value;
- const rows=$('rule-checks').querySelectorAll('tbody tr');
+ const rows=$('rule-checks').querySelectorAll('li[data-status]');
  let visible=0;
  for(const row of rows){
   row.hidden=filter==='open'?!['не проверено','недостаточно данных'].includes(row.dataset.status):filter!=='all'&&filter!==row.dataset.status;
   if(!row.hidden)visible++;
  }
  $('no-rules')?.remove();
- if(rows.length&&!visible){const none=el('p','Правил с таким статусом нет.');none.id='no-rules';$('rule-checks').append(none);}
+ $('rule-count').textContent='Показано '+visible+' из '+rows.length;
+ if(!visible){const none=el('li',rows.length?'Нет требований с таким статусом.':'Для этой проверки чек-лист не сформирован.');none.id='no-rules';$('rule-checks').append(none);}
 }
 $('rule-filter').onchange=filterRules;
 function pendingChecks(){
@@ -742,7 +746,7 @@ function renderGaps(){
   box.append(button);
  }
  if(open){
-  const button=el('button','Без вывода по правилам · '+open+' ↗','source-link');
+  const button=el('button','Проверить вручную · '+open+' ↗','source-link');
   button.onclick=()=>{showReviewTab('rules');$('rule-filter').value='open';filterRules();$('rule-filter').focus();};
   box.append(button);
  }

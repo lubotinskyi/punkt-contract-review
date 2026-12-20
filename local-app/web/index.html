@@ -22,7 +22,7 @@
     <label class="clause-filters">Пункты договора<select id="clause-filter"><option value="all">Все пункты</option><option value="issues">С замечаниями</option><option value="pending">Нужна ручная сверка</option><option value="manual">Без локального вывода</option><option value="unread">Без отметки модели</option></select></label>
     <div id="contracttext" tabindex="0" aria-label="Исходный текст договора"></div><button class="source-link" id="back-findings">К замечаниям ↑</button></div>
   <div class="review-work">
-    <div class="review-tabs" role="tablist" aria-label="Разделы отчёта"><button id="tab-findings" role="tab" aria-controls="panel-findings" aria-selected="true" tabindex="0"><span class="wide-tab">Замечания для протокола</span><span class="short-tab" aria-hidden="true">Замечания</span> <span id="count-findings"></span></button><button id="tab-rules" role="tab" aria-controls="panel-rules" aria-selected="false" tabindex="-1"><span class="wide-tab">Матрица правил Положения</span><span class="short-tab" aria-hidden="true">Правила</span> <span id="count-rules"></span></button><button id="tab-logs" role="tab" aria-controls="panel-logs" aria-selected="false" tabindex="-1"><span class="wide-tab">Журнал шагов агента</span><span class="short-tab" aria-hidden="true">Журнал</span> <span id="count-logs"></span></button></div>
+    <div class="review-tabs" role="tablist" aria-label="Разделы отчёта"><button id="tab-findings" role="tab" aria-controls="panel-findings" aria-selected="true" tabindex="0"><span class="wide-tab">Замечания для протокола</span><span class="short-tab" aria-hidden="true">Замечания</span> <span id="count-findings"></span></button><button id="tab-rules" role="tab" aria-controls="panel-rules" aria-selected="false" tabindex="-1"><span>Чек-лист проверки</span> <span id="count-rules"></span></button><button id="tab-logs" role="tab" aria-controls="panel-logs" aria-selected="false" tabindex="-1"><span class="wide-tab">Журнал шагов агента</span><span class="short-tab" aria-hidden="true">Журнал</span> <span id="count-logs"></span></button></div>
     <div id="panel-findings" role="tabpanel" aria-labelledby="tab-findings">
       <section class="review-summary"><h3>Резюме проверки</h3><div id="summary"></div><div id="coverage-gap" hidden></div><details class="limits"><summary id="limits-title">Ограничения проверки</summary><div id="limitations"></div></details></section>
       <details id="version-check" hidden><summary id="version-title">Исправления поставщика</summary><div id="version-content"></div></details>
@@ -36,7 +36,11 @@
         <label class="check-line"><input id="protocol-signatures" type="checkbox">Добавить места для подписей</label>
       </details>
     </div>
-    <div id="panel-rules" role="tabpanel" aria-labelledby="tab-rules" hidden><label class="rule-filter">Статус правила<select id="rule-filter"><option value="all">Все правила</option><option value="open">Без вывода</option><option>расхождение</option><option>соответствует</option><option>недостаточно данных</option><option>не проверено</option></select></label><div id="rule-checks"></div></div>
+    <div id="panel-rules" role="tabpanel" aria-labelledby="tab-rules" hidden><div id="check-intro">
+      <p>Здесь видно, какие требования выполнены и где есть расхождения. Выбрать, что включить в протокол, можно в «Замечаниях».</p>
+      <label class="rule-filter"><span id="rule-count" aria-live="polite"></span><select id="rule-filter" aria-label="Показать требования">
+        <option value="all">Все требования</option><option value="расхождение">Расхождения</option><option value="open">Нужно проверить вручную</option><option value="недостаточно данных">Недостаточно данных</option><option value="не проверено">Не проверено</option><option value="соответствует">Соответствует</option>
+      </select></label></div><ul id="rule-checks"></ul></div>
     <div id="panel-logs" role="tabpanel" aria-labelledby="tab-logs" hidden><div id="log-stage" role="status" hidden></div><div id="logs"></div></div>
     <footer class="review-approval">
       <div class="decision-progress"><output id="decision-count" aria-live="polite"></output><progress id="lawyer-progress" aria-label="Рассмотрение замечаний" max="1" value="0"></progress></div>
